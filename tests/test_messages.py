@@ -4,10 +4,12 @@ _REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 text threads (one-on-one from the journal, groups from GroupTexts.json)
 for the active sim only, newest first on the game clock, each opened as a
 chat with the oldest line at the top. Calls, posts, and other household
-sims' texts stay out. Read-only: nothing is written, and there is no
-delete anywhere. Real messages.py and phone_ui_interactions.py run; the
-game's dialogs and the save files are stand-ins."""
-import sys, types, os, re
+sims' texts stay out. Texting from the list, from a thread, and from the
+empty screen; canceling goes back. Reading writes nothing, and there is no
+delete anywhere. Real messages.py, thread_send.py, and
+phone_ui_interactions.py run; the game's dialogs, phone.py, and the save
+files are stand-ins (test_thread_send.py runs the real phone.py)."""
+import sys, types, os, re, threading
 
 REPO = _REPO
 sys.path.insert(0, REPO + "/src")
@@ -39,11 +41,19 @@ class Row:
 
 class Dialog:
     def __init__(self, sim, title, text, text_ok, text_cancel):
+        self.sim, self.accepted, self.text_input_responses = sim, None, {}
         self.title, self.text, self.ok, self.cancel = title(), text(), text_ok(), text_cancel()
         self.rows, self.listeners = [], []
     def add_row(self, r): self.rows.append(r)
     def add_listener(self, f): self.listeners.append(f)
     def show_dialog(self, **k): SHOWN.append(self)
+    def build_msg(self, **k):
+        class Fields:
+            items = []
+            def add(self):
+                self.items = self.items + [types.SimpleNamespace()]
+                return self.items[-1]
+        return types.SimpleNamespace(text_input=Fields())
     @classmethod
     def TunableFactory(cls):
         return types.SimpleNamespace(default=lambda *a, **k: cls(*a, **k))
@@ -52,9 +62,16 @@ class Dialog:
 def last(): return SHOWN[-1]
 
 
-def press(d, ok, picked=None):
+def press(d, ok, picked=None, typed=None):
     for f in d.listeners:
-        f(types.SimpleNamespace(accepted=ok, picked_results=picked or []))
+        f(types.SimpleNamespace(accepted=ok, picked_results=picked or [],
+                                text_input_responses={"message": typed} if typed is not None else {}))
+
+
+def initial(d):
+    """What the message box starts with."""
+    ti = d.build_msg().text_input.items[0]
+    return getattr(ti, "initial_value", "")
 
 
 def pick(d, name):
@@ -79,7 +96,11 @@ class _BaseSI:
 
 
 mod("interactions.base.super_interaction", SuperInteraction=_BaseSI)
-mod("ui"); mod("ui.ui_dialog_picker", UiItemPicker=Dialog, BasePickerRow=Row)
+class SimRow:
+    def __init__(self, sid): self.name = sid
+
+
+mod("ui"); mod("ui.ui_dialog_picker", UiItemPicker=Dialog, BasePickerRow=Row, UiSimPicker=Dialog, SimPickerRow=SimRow)
 mod("ui.ui_dialog", UiDialogOkCancel=Dialog)
 mod("ui.ui_dialog_generic", UiDialogTextInputOkCancel=Dialog)
 mod("distributor"); mod("distributor.shared_messages", IconInfoData=lambda **k: None)
@@ -98,7 +119,8 @@ OLIVIA = SI(3, "Olivia", "Eriksen")
 LUCA = SI(4, "Luca", "Woodruff")
 DAWN = SI(5, "Dawn", "Woods")
 STRANGER = SI(6, "Bea", "Nobody")
-SIMS = {s.sim_id: s for s in (FRAN, AKSEL, OLIVIA, LUCA, DAWN, STRANGER)}
+MARTHA = SI(7, "Martha", "Woodruff")
+SIMS = {s.sim_id: s for s in (FRAN, AKSEL, OLIVIA, LUCA, DAWN, STRANGER, MARTHA)}
 
 DAY = 1500 * 60 * 24
 NOW = 100 * DAY
@@ -131,12 +153,12 @@ JOURNAL = [
     E("text", "Dawn Woods", "5", "Text conversation with Dawn Woods:\nFrancesca: sure!\nDawn Woods: great", 99 * DAY),
 ]
 GROUPS = [
-    {"group_id": "grp_1", "anchor_sim_id": 1, "participant_names": ["Luca Woodruff", "Martha Woodruff"],
+    {"group_id": "grp_1", "anchor_sim_id": 1, "participant_names": ["Luca Woodruff", "Martha Woodruff"], "participant_sim_ids": [4, 7],
      "last_activity_ticks": 96 * DAY, "history": [
          {"role": "you", "text": "hey all", "ticks": 96 * DAY},
          {"role": "them", "from_id": 4, "from_name": "Luca Woodruff", "text": "hi!", "ticks": 96 * DAY},
          {"role": "them", "from_id": 7, "from_name": "Martha Woodruff", "text": "hello\n\nlove you", "ticks": 96 * DAY}]},
-    {"group_id": "grp_old", "anchor_sim_id": 1, "participant_names": ["Apollo Woodruff", "Vivian Woodruff"],
+    {"group_id": "grp_old", "anchor_sim_id": 1, "participant_names": ["Apollo Woodruff", "Vivian Woodruff"], "participant_sim_ids": [98, 99],
      "history": [{"role": "you", "text": "old group", "ts": "2026-07-12"}]},
     {"group_id": "grp_aksel", "anchor_sim_id": 2, "participant_names": ["Luca Woodruff"],
      "last_activity_ticks": 99 * DAY, "history": [{"role": "you", "text": "aksel's group", "ticks": 99 * DAY}]},
@@ -158,18 +180,31 @@ journal = mod("llamafone.journal", _load=lambda: JOURNAL, _ago_label=ago, _now_i
               add_entry=lambda *a, **k: WRITES.append(a), _save=lambda *a: WRITES.append(a))
 gt = mod("llamafone.group_texts",
          list_active_groups=lambda aid=None: [g for g in GROUPS if aid is None or g["anchor_sim_id"] == int(aid)],
+         get_group=lambda gid: next((g for g in GROUPS if g["group_id"] == gid), None),
          _save=lambda *a: WRITES.append(a))
 pkg.journal, pkg.group_texts = journal, gt
 NOTES = []
 pkg.notifications = mod("llamafone.notifications", show=lambda t, m, output=None: NOTES.append(m),
                         show_error=lambda m, *a, **k: NOTES.append("ERROR: " + m))
-phone = mod("llamafone.phone", _is_phone_eligible=lambda si: True, _is_ghost=lambda si: False)
+SENT, DEAD, KIDS, STRANGERS = [], set(), set(), set()
+phone = mod("llamafone.phone", _is_phone_eligible=lambda si: si.sim_id not in KIDS, _is_ghost=lambda si: si.sim_id in DEAD,
+            _resolve_sim_info=lambda sid: SIMS.get(int(sid)),
+            contact_for_sim_info=lambda me, si: {"sim_info": si, "name": f"{si.first_name} {si.last_name}"},
+            send_text=lambda c, m, sender_si=None: SENT.append(("text", sender_si.first_name, c["name"], m)),
+            send_group_text=lambda cs, m, sender_si=None: SENT.append(("new group", sender_si.first_name, [c["name"] for c in cs], m)),
+            generate_group_reply=lambda m, group_id=None: SENT.append(("group", group_id, m)),
+            _group_runtime_lock=threading.RLock(), _group_runtime_state={})
 pkg.phone = phone
-for n in ("sim_context", "dating"):
-    setattr(pkg, n, mod("llamafone." + n))
+CONTACTS = []
+pkg.sim_context = mod("llamafone.sim_context", get_main_sim_network=lambda si: ([], CONTACTS))
+pkg.dating = mod("llamafone.dating", has_pending_new_relationship=lambda a, b: False, is_stranger=lambda a, b: b.sim_id in STRANGERS)
+SETTINGS = {}
+pkg.config = mod("llamafone.config", get_setting=lambda k, d=None: SETTINGS.get(k, d), is_configured=lambda: True)
 
 import llamafone.messages as M
+import llamafone.thread_send as thread_send
 import llamafone.phone_ui_interactions as ui
+real_ready = ui._mod_ready
 ui._log = ui._log_exc = lambda *a, **k: None
 
 # ---- threads -----------------------------------------------------------------
@@ -235,15 +270,14 @@ for _ in ui.LlamafoneMessagesInteraction(FRAN)._run_interaction_gen(None):
     pass
 lst = last()
 chk("Messages tile opens before setup", lst.title == "Messages")
-chk("thread rows newest first with when + preview",
-    [r.name for r in lst.rows] == titles and lst.rows[0].desc == "Yesterday. Dawn: great")
+chk("New text first, then threads newest first with when + preview",
+    [r.name for r in lst.rows] == ["New text..."] + titles and lst.rows[1].desc == "Yesterday. Dawn: great")
 chk("buttons: Open / Close", (lst.ok, lst.cancel) == ("Open", "Close"))
 pick(lst, "Olivia Eriksen")
 th = last()
 chk("opens the chat", th.title == "Olivia Eriksen" and th.text == page)
-chk("short thread: Back / Close, no delete", (th.ok, th.cancel) == ("Back", "Close")
-    and "Delete" not in (th.ok, th.cancel))
-press(th, True)
+chk("short thread: Text Olivia / Back, no delete", (th.ok, th.cancel) == ("Text Olivia", "Back"))
+press(th, False)
 chk("Back returns to the thread list", last().title == "Messages")
 n = len(SHOWN); press(last(), False)
 chk("Close on the list closes", len(SHOWN) == n)
@@ -255,10 +289,19 @@ SHOWN.clear()
 ui._show_threads(FRAN)
 pick(last(), "Olivia Eriksen")
 p1 = last()
-chk("long thread: newest page first, 'Earlier messages' / Back",
-    p1.title == "Olivia Eriksen (1/3)" and (p1.ok, p1.cancel) == ("Earlier messages", "Back")
+chk("long thread: newest page first, More / Back",
+    p1.title == "Olivia Eriksen (1/3)" and (p1.ok, p1.cancel) == ("More...", "Back")
     and p1.text.endswith("line 29</p>"))
 press(p1, True)
+more = last()
+chk("More: text them or go back in time", [r.name for r in more.rows] == ["Text Olivia", "Earlier messages"] and more.cancel == "Back")
+press(more, False)
+chk("Back from More returns to the thread", last().title == "Olivia Eriksen (1/3)")
+pick(more, "Text Olivia")
+chk("More > Text Olivia opens the message box", last().title == "Text Olivia Eriksen")
+press(last(), False)
+chk("cancel returns to the long thread", last().title == "Olivia Eriksen (1/3)")
+pick(more, "Earlier messages")
 p2 = last()
 chk("Earlier messages: middle page", p2.title == "Olivia Eriksen (2/3)"
     and (p2.ok, p2.cancel) == ("Earlier messages", "Back"))
@@ -278,10 +321,10 @@ for i in range(30):
     JOURNAL.append(E("text", f"Extra Sim{i}", str(1000 + i), f"Text from Extra Sim{i} (to Francesca):\nhi {i}", 50 * DAY + i))
 SHOWN.clear()
 ui._show_threads(FRAN)
-chk("25 threads + 'Older threads...' row", len(last().rows) == 26 and last().rows[-1].name == "Older threads..."
+chk("25 threads + 'Older threads...' row", len(last().rows) == 27 and last().rows[-1].name == "Older threads..."
     and last().rows[-1].desc == "10 more")
 pick(last(), "Older threads...")
-chk("older page has the rest", last().title == "Messages (page 2)" and len(last().rows) == 10
+chk("older page has the rest", last().title == "Messages (page 2)" and len(last().rows) == 10 and last().rows[0].name != "New text..."
     and last().cancel == "Back")
 press(last(), False)
 chk("Back from page 2 goes to page 1", last().title == "Messages")
@@ -290,7 +333,107 @@ del JOURNAL[-30:]
 # No threads at all.
 SHOWN.clear(); NOTES.clear()
 ui._show_threads(STRANGER)
-chk("no texts yet: a note, no empty window", not SHOWN and NOTES and NOTES[0].startswith("No texts yet."))
+chk("no texts yet: offers a new text", last().text.startswith("No texts yet.") and (last().ok, last().cancel) == ("New text", "Close"))
+empty = last()
+n = len(SHOWN); press(empty, False)
+chk("Close closes", len(SHOWN) == n)
+press(empty, True)
+chk("nobody to text: says so", len(SHOWN) == n and NOTES[-1].startswith("ERROR: You don't have any contacts"))
+CONTACTS[:] = [{"sim_info": OLIVIA, "name": "Olivia Eriksen"}, {"sim_info": LUCA, "name": "Luca Woodruff"}]
+press(empty, True)
+chk("New text opens the contact picker", [r.name for r in last().rows] == [3, 4])
+
+# ---- texting from Messages -------------------------------------------------------
+ui._mod_ready = lambda: True
+
+
+def open_list():
+    SHOWN.clear(); NOTES.clear(); SENT.clear(); phone._group_runtime_state.clear()
+    ui._show_threads(FRAN)
+
+
+def open_thread(name):
+    open_list(); pick(last(), name)
+    return last()
+
+
+open_list(); pick(last(), "New text...")
+picker = last()
+press(picker, False)
+chk("New text: canceling the picker returns to the list", last().title == "Messages")
+press(picker, True, [])
+chk("New text: OK with nobody picked returns to the list", last().title == "Messages")
+press(picker, True, [0])
+chk("one contact: message box", last().title == "Text Olivia Eriksen")
+box = last(); press(box, False)
+chk("canceling the message returns to the list", last().title == "Messages")
+press(box, True, typed="hey")
+chk("one contact: sent from Francesca", SENT == [("text", "Francesca", "Olivia Eriksen", "hey")])
+press(picker, True, [0, 1]); press(last(), True, typed="hey all")
+chk("two contacts: a group text from Francesca", SENT[1] == ("new group", "Francesca", ["Olivia Eriksen", "Luca Woodruff"], "hey all"))
+SETTINGS["group_text_enabled"] = False
+open_list(); pick(last(), "New text...")
+chk("group texts off: the one-sim picker", last().title == "Who to text?")
+picker = last(); press(picker, False)
+chk("...and cancel returns to the list", last().title == "Messages")
+press(picker, True, [1]); press(last(), True, typed="yo")
+chk("...and it sends", SENT == [("text", "Francesca", "Luca Woodruff", "yo")])
+th = open_thread("Group: Luca, Martha")
+chk("group texts off: group thread is read-only and says why", (th.ok, th.cancel) == ("Back", "Close") and "turned off in Settings" in th.text)
+SETTINGS.clear()
+
+press(open_thread("Olivia Eriksen"), True)
+box = last()
+chk("Text Olivia: straight to the message box", box.title == "Text Olivia Eriksen" and initial(box) == "")
+press(box, False)
+chk("cancel returns to the thread", last().title == "Olivia Eriksen")
+press(box, True, typed="  ")
+chk("an empty message returns to the thread", last().title == "Olivia Eriksen" and not SENT)
+press(last(), False)
+chk("...whose Back still goes to the list", last().title == "Messages")
+press(box, True, typed="lunch?")
+chk("sent from the sim whose messages are open", SENT == [("text", "Francesca", "Olivia Eriksen", "lunch?")])
+
+# Not set up: found out on send, and what they typed is kept.
+ui._mod_ready = real_ready; pkg.config.is_configured = lambda: False
+press(open_thread("Olivia Eriksen"), True)
+chk("not set up: reading and typing still work", last().title == "Text Olivia Eriksen" and not NOTES)
+press(last(), True, typed="long message")
+chk("not set up: says so on send, keeps the message", not SENT and "isn't set up yet" in NOTES[0]
+    and last().title == "Text Olivia Eriksen" and initial(last()) == "long message")
+pkg.config.is_configured = lambda: True
+press(last(), True, typed="long message")
+chk("...and it sends once set up", len(SENT) == 1)
+
+th = open_thread("Group: Luca, Martha")
+chk("group: Text the group", th.ok == "Text the group")
+press(th, True)
+chk("group: message box lists everyone", last().title == "Group text to Luca Woodruff and Martha Woodruff")
+press(last(), False)
+chk("group: cancel returns to the thread", last().title == "Group: Luca, Martha")
+press(th, True); press(last(), True, typed="hi")
+chk("group: goes to that same group", SENT == [("group", "grp_1", "hi")] and phone._group_runtime_state["grp_1"]["skip"] == set())
+DEAD.add(7)
+press(open_thread("Group: Luca, Martha"), True)
+chk("group with a dead member: the others get it", last().title == "Group text to Luca Woodruff")
+press(last(), True, typed="hi")
+chk("...and the dead sim won't answer", phone._group_runtime_state["grp_1"]["skip"] == {7})
+DEAD.clear()
+th = open_thread("Group: Apollo, Vivian")
+chk("group with nobody left: read-only", (th.ok, th.cancel) == ("Back", "Close") and "Nobody in this group" in th.text)
+
+DEAD.add(3); th = open_thread("Olivia Eriksen")
+chk("dead: read-only and says why", (th.ok, th.cancel) == ("Back", "Close") and "Olivia has died" in th.text)
+DEAD.clear(); press(open_thread("Olivia Eriksen"), True); DEAD.add(3); press(last(), True, typed="hi")
+chk("died while you typed: not sent, says why, back to the thread", not SENT and "has died" in NOTES[0] and last().title == "Olivia Eriksen")
+DEAD.clear()
+KIDS.add(3); chk("can't use a phone: says why", "can't use a phone" in open_thread("Olivia Eriksen").text); KIDS.clear()
+gone = SIMS.pop(3); th = open_thread("Olivia Eriksen")
+chk("no longer exists: read-only and says why", th.ok == "Back" and "isn't in this save anymore" in th.text); SIMS[3] = gone
+JOURNAL.append(E("text", "Old Friend", None, "Text from Old Friend (to Francesca):\nhey", None, rid=None))
+th = open_thread("Old Friend")
+chk("old thread with no sim id: points to New text", th.ok == "Back" and "use New text" in th.text); JOURNAL.pop()
+SENT.clear()
 
 # ---- Relationships panel > Llamafone > Messages --------------------------------
 def rel(sid):
@@ -302,16 +445,24 @@ def rel(sid):
 rel(3)
 chk("pie menu opens the thread with the clicked sim", SHOWN and last().title == "Olivia Eriksen" and last().text == page)
 press(last(), True)
-chk("Back from a pie-menu thread just closes", len(SHOWN) == 1)
+chk("pie-menu thread: Text Olivia / Close", (SHOWN[0].ok, SHOWN[0].cancel) == ("Text Olivia", "Close")
+    and last().title == "Text Olivia Eriksen")
+press(last(), False)
+n = len(SHOWN); press(last(), False)
+chk("Close on a pie-menu thread just closes", len(SHOWN) == n and last().title == "Olivia Eriksen")
 rel(6)
-chk("never texted: a note", not SHOWN and NOTES == ["No texts with Bea yet."])
+chk("never texted: offers to", last().text == "No texts with Bea yet." and (last().ok, last().cancel) == ("Text Bea", "Close"))
+press(last(), True); box = last(); press(box, False)
+chk("cancel returns to it", last().text == "No texts with Bea yet.")
+SENT.clear(); press(box, True, typed="hi")
+chk("first text to them sends", SENT == [("text", "Francesca", "Bea Nobody", "hi")])
 rel(99)
 chk("vanished sim: friendly error", not SHOWN and NOTES == ["ERROR: Couldn't tell which sim you picked. Try again."])
 chk("pie-menu Messages hidden where Call/Text are (same test)",
     ui.LlamafoneRelMessagesInteraction._test.__func__ is ui.LlamafoneRelTextInteraction._test.__func__)
 
-# ---- read-only, no delete --------------------------------------------------------
-chk("nothing was written", WRITES == [])
+# ---- no writes, no delete --------------------------------------------------------
+chk("Messages itself wrote nothing", WRITES == [])
 usrc = open(os.path.join(REPO, "src", "llamafone", "phone_ui_interactions.py"), encoding="utf-8").read()
 chk("no delete or Message history row left in the UI",
     "delete_entry" not in usrc and "Message history" not in usrc and "_confirm_history_delete" not in usrc)

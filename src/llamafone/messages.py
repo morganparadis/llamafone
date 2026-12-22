@@ -1,5 +1,5 @@
 """
-Messages: the player's text threads, read-only.
+Messages: the player's text threads.
 
 Builds threads for one household sim from what the mod already keeps:
   - one-on-one texts: Journal.json entries of type "text" (texts either
@@ -10,7 +10,8 @@ Builds threads for one household sim from what the mod already keeps:
     (Old saves also have a few "group_text" journal lines; those are
     skipped -- GroupTexts.json has the full thread.)
 
-Calls aren't included. Nothing here writes anything.
+Calls aren't included. Nothing here writes anything; sending from a
+thread is thread_send.py.
 
 Recency is on the game clock only. Entries saved before in-game time was
 recorded have none; they keep their file order and sort after every
@@ -96,7 +97,8 @@ def _anchor_names(anchor_sim):
 def list_threads(anchor_sim):
     """Every text thread for this household sim, newest first. Each is a
     dict: key, kind ('direct' or 'group'), title, other_id (direct only),
-    messages [(when_ticks, speaker, text)] oldest first, last_ticks."""
+    messages [(when_ticks, speaker, text)] oldest first, last_ticks, and
+    for direct threads last_entry (timestamp, [(speaker, text)])."""
     anchor_id = getattr(anchor_sim, "sim_id", None)
     anchor_first, anchor_names = _anchor_names(anchor_sim)
 
@@ -122,6 +124,7 @@ def list_threads(anchor_sim):
                                      "other_id": sid, "messages": [], "last_ticks": None, "order": idx})
         t["title"] = e.get("sim") or t["title"]
         t["order"] = idx
+        t["last_entry"] = (e.get("timestamp"), msgs)
         ticks = e.get("ticks")
         for speaker, text in msgs:
             t["messages"].append((ticks, speaker, _tidy(text)))

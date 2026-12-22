@@ -2,7 +2,7 @@
 <I c="LlamafoneMessagesInteraction" i="interaction" m="llamafone.phone_ui_interactions" n="Llamafone_Messages" s="13371000009">
   <!--
     Messages: the player's text threads, newest first; opens one as a
-    chat. Read-only.
+    chat, with a button to text them. New text... texts anyone.
   -->
   <V n="_affordance_key_override_for_autonomy" t="enabled">
     <T n="enabled">Phone_Fun</T>

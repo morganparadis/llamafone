@@ -3594,11 +3594,13 @@ def _household_already_told_line(sender_si, recipient):
         return ""
 
 
-def _describe_relationship(contact, recipient=None):
+def _describe_relationship(contact, recipient=None, private=True):
     """Build a detailed character description for the prompt.
     All facts are explicitly labeled as belonging to the contact, not the player,
     to prevent attribute bleed in the AI's response.
-    recipient is the household sim being contacted (for family relationship lookup)."""
+    recipient is the household sim being contacted (for family relationship lookup).
+    private=False when other sims will read the result (group texts, Llamagram):
+    leaves out the core memories only these two share."""
     name = contact['name']
     parts = [f"=== Character: {name} (NOT the player) ==="]
 
@@ -4039,7 +4041,7 @@ def _describe_relationship(contact, recipient=None):
             pass
 
     # The moments these two will never forget (weddings, births, trips...).
-    if si is not None and recipient is not None:
+    if private and si is not None and recipient is not None:
         try:
             mem_block = core_memories.format_for_prompt(si, recipient)
             if mem_block:
@@ -4559,6 +4561,7 @@ def generate_reply(player_message, callback=None, output=None):
         distance_rule=_distance_rule(other_name, main_name),
     )
     system += core_memories.conversation_rule(other_name, main_name)
+    memory_save = core_memories.current_save()
     rel_desc = _describe_relationship(contact, recipient=recipient)
     convo_text = _format_conversation_history(history, main_name, other_name)
     contact_id = getattr(contact.get("sim_info"), "sim_id", None)
@@ -4666,7 +4669,7 @@ def generate_reply(player_message, callback=None, output=None):
                     shown = _show_phone_dialog(sender_si, title, text_clean, ring=ring, recipient_sim_info=recipient)
                 if not shown:
                     notifications.show(title, text_clean, output=output)
-                core_memories.record_conversation(core_memory, contact.get("sim_info"), geo_main)
+                core_memories.record_conversation(core_memory, contact.get("sim_info"), geo_main, save=memory_save)
                 if callback:
                     callback(text_clean, None)
             except Exception as _e:
@@ -4752,6 +4755,7 @@ def send_text(contact, player_message, callback=None, output=None,
     )
     if not first_contact:
         system += core_memories.conversation_rule(other_name, main_name)
+    memory_save = core_memories.current_save()
     if photo:
         system += photos.describe_rule(other_name)
     rel_desc = relationship_override if relationship_override else _describe_relationship(contact, recipient=main_si)
@@ -4875,7 +4879,7 @@ def send_text(contact, player_message, callback=None, output=None,
                 shown = _show_phone_dialog(sender_si, title, text_clean, ring=False, recipient_sim_info=main_si)
             if not shown:
                 notifications.show(title, text_clean, output=output)
-            core_memories.record_conversation(core_memory, contact.get("sim_info"), main_si)
+            core_memories.record_conversation(core_memory, contact.get("sim_info"), main_si, save=memory_save)
             if callback:
                 callback(text_clean, None)
 
@@ -4926,6 +4930,7 @@ def send_call(contact, player_topic, callback=None, output=None):
         distance_rule=_distance_rule(other_name, main_name),
     )
     system += core_memories.conversation_rule(other_name, main_name)
+    memory_save = core_memories.current_save()
     rel_desc = _describe_relationship(contact, recipient=main_si)
     contact_id = getattr(contact.get("sim_info"), "sim_id", None)
     main_sim_id = getattr(main_si, "sim_id", None)
@@ -4994,7 +4999,7 @@ def send_call(contact, player_topic, callback=None, output=None):
                 shown = _show_phone_dialog(caller_si, title, text, recipient_sim_info=main_si)
             if not shown:
                 notifications.show(title, text, output=output)
-            core_memories.record_conversation(core_memory, caller_si, main_si)
+            core_memories.record_conversation(core_memory, caller_si, main_si, save=memory_save)
         elif error:
             notifications.show_error(error, output=output)
         if callback:
@@ -5099,7 +5104,7 @@ def _build_group_briefing_prompt(anchor_si, participant_contacts):
     parts.append("\n=== Participants ===")
     for contact in participant_contacts:
         try:
-            desc = _describe_relationship(contact, recipient=anchor_si)
+            desc = _describe_relationship(contact, recipient=anchor_si, private=False)
             parts.append(desc)
         except Exception as _e:
             _log_error(f"_build_group_briefing_prompt: _describe_relationship raised: {type(_e).__name__}: {_e}")

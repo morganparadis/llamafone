@@ -36,16 +36,21 @@ def chk(label, cond, extra=""):
         fails.append(label)
 
 
+HOME = types.SimpleNamespace(sim_info_gen=lambda: iter([FRAN, AKS, MILEY, OTTO]))
+
+
 class SI:
     def __init__(self, i, f, l, dead=False, age="ADULT"):
         self.sim_id, self.first_name, self.last_name, self.is_dead, self.age = i, f, l, dead, age
+        self.household, self.age_progress = HOME, 0.2
         self.relationship_tracker = types.SimpleNamespace(target_sim_gen=lambda: iter(SIMS))
 
 
 FRAN, AKS, APOLLO = SI(1, "Francesca", "Hansen"), SI(2, "Aksel", "Hansen"), SI(3, "Apollo", "Woodruff")
 LUCA, MARY, BEA = SI(4, "Luca", "Woodruff"), SI(5, "Marylou", "Woodruff"), SI(6, "Bea", "Stranger")
 MILEY = SI(7, "Miley", "Hansen", age="BABY")
-SIMS = {s.sim_id: s for s in (FRAN, AKS, APOLLO, LUCA, MARY, BEA, MILEY)}
+OTTO = SI(8, "Otto", "Hansen", age="BABY"); OTTO.age_progress = 6.0   # an older sibling, still a baby
+SIMS = {s.sim_id: s for s in (FRAN, AKS, APOLLO, LUCA, MARY, BEA, MILEY, OTTO)}
 svc = types.ModuleType("services")
 svc.sim_info_manager = lambda: types.SimpleNamespace(get=SIMS.get)
 svc.active_household = lambda: types.SimpleNamespace(sim_info_gen=lambda: iter([FRAN, AKS]))
@@ -60,7 +65,6 @@ import llamafone.core_memories as cm
 DAY = 1500 * 60 * 24
 NOW = [100 * DAY + DAY // 2]
 cm._now_ticks = lambda: NOW[0]
-ms._young_child_ids = lambda si: {7}
 CLOSE = {(1, 5), (4, 5)}
 cm._is_close = lambda si, o: (si.sim_id, o.sim_id) in CLOSE
 
@@ -166,5 +170,154 @@ SAVE[0] = "Slot"
 open(DATA + "/CoreMemories.json", "w").write("{broken")
 cm.sync(); cm.add_by_player(FRAN, AKS, "x")
 chk("unreadable file is never overwritten", open(DATA + "/CoreMemories.json").read() == "{broken")
+
+
+# 8. Fixes from the 2026-12-22 review. Each starts from an empty save.
+def fresh(since=None):
+    if os.path.exists(DATA + "/CoreMemories.json"): os.remove(DATA + "/CoreMemories.json")
+    POP.clear(); MARY.is_dead = False
+    if since is not None:
+        json.dump({"v": 1, "since_ticks": since, "memories": []}, open(DATA + "/CoreMemories.json", "w"))
+def kinds(k): return [m for m in stored()["memories"] if m["kind"] == k]
+T0 = 200 * DAY; NOW[0] = T0
+
+# Seen in the real save: people at the second birth were also listed on the first, 8 days older.
+fresh()
+here = lambda t, *who: [{"to": str(w), "how": "present", "ticks": t} for w in who]
+put([ev("pregnancy_end", 1, T0 - 10 * DAY, "b1", told=here(T0 - 2 * DAY, 3)), ev("pregnancy_end", 2, T0 - 10 * DAY, "b1", mirror_of="1"),
+     ev("pregnancy_end", 1, T0 - 2 * DAY, "b2", told=here(T0 - 2 * DAY, 3)), ev("pregnancy_end", 2, T0 - 2 * DAY, "b2", mirror_of="1")])
+cm.sync()
+chk("witness of the next birth isn't put at the earlier one", [sorted(m["members"]) for m in kinds("birth")] == [["1", "2"], ["1", "2", "3"]], kinds("birth"))
+chk("an old birth isn't given today's baby's name", not any("Miley" in t for t in texts()), texts())
+
+# Witnesses are written a few seconds after the birth.
+fresh(T0 - DAY)
+birth = [ev("pregnancy_end", 1, T0, "b1"), ev("pregnancy_end", 2, T0, "b1", mirror_of="1")]
+put(birth); cm.sync()
+chk("newborn named, older baby sibling not", texts() == ["Francesca Hansen and Aksel Hansen had a baby, Miley."], texts())
+birth[0]["told"] = here(T0 + 900, 3); put(birth); cm.sync()
+chk("late witness joins the same memory", texts() == ["Francesca Hansen and Aksel Hansen had a baby, Miley. Apollo Woodruff was there."] and "Miley" in cm.format_for_prompt(APOLLO, FRAN), texts())
+birth[0]["told"] += here(T0 + 950, 4); put(birth); cm.sync(); cm.sync()
+chk("a second one too, one sentence, one pop-up", texts()[0].endswith("Miley. Apollo Woodruff, Luca Woodruff were there.") and len(POP) == 1, (texts(), POP))
+cm.edit(kinds("birth")[0]["id"], "Miley arrived in a thunderstorm."); birth[0]["told"] += here(T0 + 960, 6); put(birth); cm.sync()
+chk("the player's wording survives a late witness", texts() == ["Miley arrived in a thunderstorm."] and "6" in kinds("birth")[0]["members"], stored())
+
+# Spouses are scanned separately, sometimes days apart.
+fresh()
+wed = [ev("marriage", 1, T0 - 50 * DAY, spouse_id="2"), ev("marriage", 2, T0 - 40 * DAY, spouse_id="1")]
+put(wed); cm.sync()
+chk("one wedding though the spouses were scanned 10 days apart", len(kinds("wedding")) == 1, texts())
+data = stored(); data["since_ticks"] = T0 - 35 * DAY; json.dump(data, open(DATA + "/CoreMemories.json", "w"))
+wed += [ev("divorce_or_widowed", 1, T0 - 30 * DAY, ex_id="2"), ev("divorce_or_widowed", 2, T0 - 20 * DAY, ex_id="1")]
+put(wed); cm.sync()
+chk("one divorce too", len(kinds("marriage_ended")) == 1, texts())
+wed += [ev("marriage", 1, T0 - 10 * DAY, spouse_id="2"), ev("marriage", 2, T0 - 5 * DAY, spouse_id="1")]
+put(wed); cm.sync(); cm.sync()
+chk("marrying each other again is a second wedding", len(kinds("wedding")) == 2 and len(kinds("marriage_ended")) == 1, texts())
+
+# Old events don't say who; the snapshot's spouse goes with the latest wedding only.
+fresh(); put([ev("marriage", 1, T0 - 90 * DAY), ev("divorce_or_widowed", 1, T0 - 60 * DAY), ev("marriage", 1, T0 - 30 * DAY)], SNAP); cm.sync()
+chk("an earlier marriage isn't pinned on the current spouse", [m["ticks"] for m in kinds("wedding")] == [T0 - 30 * DAY], kinds("wedding"))
+
+# Going back to an older save.
+fresh(T0 - DAY); MARY.is_dead = True
+put([ev("death", 5, T0, "d"), ev("marriage", 1, T0, "m", spouse_id="2")]); cm.sync()
+chk("death remembered", "passed away" in cm.format_for_prompt(LUCA, FRAN))
+MARY.is_dead = False
+chk("not once that sim is alive again; still in the file", cm.format_for_prompt(LUCA, FRAN) == "" and len(kinds("death")) == 1)
+NOW[0] = T0 - DAY // 2
+put([ev("marriage", 1, T0, "m", spouse_id="2"), ev("marriage", 1, NOW[0], "m2", spouse_id="2")]); cm.sync()
+chk("replayed a little earlier: remembered right away, once", "got married" in cm.format_for_prompt(AKS, FRAN) and len(kinds("wedding")) == 1, stored())
+NOW[0] = T0 - 20 * DAY; cm.sync(); NOW[0] += DAY; MARY.is_dead = True
+put([ev("death", 5, NOW[0], "d2")]); cm.sync()
+chk("older save: new deaths count again", stored()["since_ticks"] == T0 - 20 * DAY and any(m["ticks"] == NOW[0] for m in kinds("death")), stored())
+MARY.is_dead = False; NOW[0] = T0
+
+# A trip closed too early, then reopened with someone new.
+fresh()
+trip = {"id": "9", "kind": "getaway", "world": "Sulani", "end_ticks": T0 - 3 * DAY, "members": {"1": "Francesca Hansen", "2": "Aksel Hansen"}}
+put(trip=[trip]); cm.sync()
+trip["end_ticks"] = None; put(trip=[trip]); cm.sync()
+trip["end_ticks"] = T0; trip["members"]["3"] = "Apollo Woodruff"; put(trip=[trip]); cm.sync()
+chk("reopened trip: one memory, everyone, the real end", [(m["ticks"], len(m["members"]), m["text"]) for m in kinds("trip")]
+    == [(T0, 3, "Francesca, Aksel and Apollo went on a getaway together to Sulani.")], kinds("trip"))
+
+# The tag in the shapes models write it.
+for label, t, want in (
+        ("colon outside the bold", "ok\n**CORE_MEMORY**: X happened.\nMOOD: sad", "X happened."),
+        ("brackets", "ok\n[CORE_MEMORY: X happened.]", "X happened."),
+        ("full-width colon", "ok\nCORE_MEMORY：X happened.", "X happened."),
+        ("end of a sentence", "ok CORE_MEMORY: X happened.", "X happened."),
+        ("sentence on the next line", "ok\nCORE_MEMORY:\nX happened.\nMOOD: sad", "X happened."),
+        ("placeholder nothing", "ok\nCORE_MEMORY: (none)", None), ("nothing, explained", "ok\nCORE_MEMORY: None this time.", None),
+        ("empty, then mood", "ok\nCORE_MEMORY:\nMOOD: sad", None),
+        ("quote at the end", 'ok\nCORE_MEMORY: Luca told Francesca "I love you."', 'Luca told Francesca "I love you."'),
+        ("quoted whole", 'ok\nCORE_MEMORY: "X happened."', "X happened.")):
+    clean, got = cm.take_tag(t)
+    chk(f"tag, {label}", got == want and moodlets.extract_mood_tag(clean)[0] == "ok", (clean, got))
+chk("ordinary talk about core memories is left alone", cm.take_tag("this is a core memory: us, the beach")[0] == "this is a core memory: us, the beach")
+chk("mood kept after an empty tag", moodlets.extract_mood_tag("ok\nCORE_MEMORY:\nMOOD: sad") == ("ok", "sad"))
+
+# The AI answers after another save was loaded.
+fresh(); put(); sent_from = cm.current_save(); SAVE[0] = "Other"
+chk("reply from the previous save isn't stored in this one", not cm.record_conversation("Luca proposed.", LUCA, FRAN, save=sent_from) and not os.path.exists(DATA + "/CoreMemories.json"))
+SAVE[0] = "Slot"
+chk("same save: stored", cm.record_conversation("Luca proposed.", LUCA, FRAN, save=sent_from))
+
+# On Windows a file being read can't be replaced, so reads must wait for writes.
+import threading
+errs, stop = [], []
+def reader():
+    while not stop: cm.for_pair(1, 2)
+real_log, cm._log = cm._log, lambda m: errs.append(m) if "failed" in m else None
+ts = [threading.Thread(target=reader) for _ in range(3)]
+for t in ts: t.start()
+ok = all(cm.add_by_player(FRAN, AKS, f"Busy {i}.") for i in range(60))
+stop.append(1)
+for t in ts: t.join()
+cm._log = real_log
+chk("nothing lost while prompts read the file", ok and not errs and len(kinds("written")) == 60, (errs[:2], len(kinds("written"))))
+
+# Something else (antivirus) holds the file for a moment.
+real_replace, held = os.replace, [4]
+def busy(a, b):
+    if held[0]:
+        held[0] -= 1
+        raise PermissionError("in use")
+    real_replace(a, b)
+os.replace = busy
+chk("file busy for a moment: still saved", cm.add_by_player(FRAN, AKS, "Kept.") and any(m["text"] == "Kept." for m in kinds("written")))
+held[0] = 999
+chk("file busy for good: reports it, keeps what was there", not cm.add_by_player(FRAN, AKS, "Lost.") and len(kinds("written")) == 61)
+os.replace = real_replace
+
+# Screens always lead somewhere.
+soc = types.ModuleType("llamafone.social"); soc._clip = lambda t, n: t[:n]; UI = []
+soc._picker = lambda a, title, text, rows, pick, ok=None, cancel=None, on_cancel=None: UI.append((title, rows, pick, on_cancel)) or True
+soc._text_input = lambda *a, **k: False
+sys.modules["llamafone.social"] = soc; pkg.social = soc
+fresh(); cm.add_by_player(FRAN, AKS, "One."); POP.clear(); back = []
+cm.open_list(FRAN, AKS, lambda: back.append(1)); UI[-1][2](0)
+chk("text box won't open: says so, list comes back", len(UI) == 2 and any("text box" in b for _, b in POP), (len(UI), POP))
+UI[-1][2](1); UI[-1][2](1)
+chk("pin from the list, list comes back", UI[-1][0].startswith("Core memories") and cm.for_pair(1, 2)[0]["pinned"])
+UI[-1][2](1); UI[-1][2](2)
+chk("remove from the list, list comes back", len(UI[-1][1]) == 1 and cm.for_pair(1, 2) == [])
+SAVE[0] = None; cm.open_list(FRAN, AKS, lambda: back.append(1)); SAVE[0] = "Slot"
+chk("no save identified: explains, goes back", back == [1] and "save it once" in POP[-1][1], (back, POP[-1:]))
+open(DATA + "/CoreMemories.json", "w").write("{broken"); cm.open_list(FRAN, AKS, lambda: back.append(1))
+chk("unreadable file: a different message, goes back", back == [1, 1] and "Couldn't read" in POP[-1][1])
+soc._picker = lambda *a, **k: False
+fresh(); cm.open_list(FRAN, AKS, lambda: back.append(1))
+chk("list won't open: goes back", len(back) == 3)
+
+# Memories stay between the two: never in what other sims read.
+import re as _re
+ph = open(_REPO + "/src/llamafone/phone.py", encoding="utf-8").read(); so = open(_REPO + "/src/llamafone/social.py", encoding="utf-8").read()
+grp = ph[ph.index("def _build_group_briefing_prompt"):ph.index("def _build_participant_cross_relations")]
+calls = _re.findall(r"_describe_relationship\(contact[^)]*\)", grp + so)
+chk("group texts and Llamagram leave core memories out", len(calls) == 3 and all("private=False" in c for c in calls)
+    and "if private and si is not None and recipient is not None:\n        try:\n            mem_block" in ph, calls)
+chk("every reply passes the save it was sent from", ph.count("record_conversation(") == 3 == ph.count("save=memory_save") == ph.count("memory_save = core_memories.current_save()"))
 
 print("RESULT: ALL PASS" if not fails else f"RESULT: {len(fails)} FAIL: {fails}")

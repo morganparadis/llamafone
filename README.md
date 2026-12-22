@@ -123,6 +123,18 @@ When your household goes on a vacation or getaway, Llamafone records where, when
 - Trips stay in conversations for 7 in-game days after you get home, and are kept in `Trips.json` in the save's Llamafone folder.
 - `llama.trips` lists every recorded trip.
 
+## Core memories
+
+Texts, life events, and trips fade from conversations after about a week of game time. Core memories don't: the biggest moments stay in every one-to-one call and text between the sims who lived them.
+
+- **What becomes one:** weddings, births, marriages ending, deaths of someone close, trips together, and conversations that change everything (a first "I love you," a proposal, a breakup, a betrayal). Everyday chat never does. Conversations count only when your sim sent the text, call, or reply, and at most one per pair per in-game day.
+- **Who remembers:** only the sims who were part of it. Everyone else hears about it the way news travels (see below). Core memories stay out of group texts and Llamagram.
+- **See and change them:** Phone → Llamafone → Settings → Manage contacts → pick a sim → **Core memories...** Edit, pin, remove, or write your own. If several sims share a memory, your change applies to all of them.
+- **Up to 8 per pair** go into each message: pinned first, then the newest. The rest stay saved, and pinning one brings it back in. Ones you write yourself have no date, so they count as the oldest: pin them if a pair has more than 8.
+- **Existing saves** start with the weddings, births, and trips Llamafone already recorded. Old conversations aren't searched.
+- **Good to know:** the game doesn't record an unmarried couple's breakup as a life event, so it becomes a core memory only if it happens in a text or call. You can always write it in yourself.
+- Kept in `CoreMemories.json` in the save's Llamafone folder. Removing a memory hides it and keeps it from being added again. `llama.memories` lists them all.
+
 ## Birth announcements & news that spreads (v3.7)
 
 - **Birth announcements.** When a sim who's family or a close friend of your household has a baby, the new parent (or their partner) texts your sim within seconds — baby's name included, tone shaped by the circumstances (married or not, money, existing kids, traits). Works for game births and MCCC "complete pregnancy". Off switch: `birth_announcements = false`.
@@ -282,6 +294,7 @@ Llamafone has its own home-screen tile on the phone — no more digging through 
 | `llama.saveinfo` | Which per-save folder is in use and how it was resolved |
 | `llama.birthwatch` | Run a birth-watcher pass now and show what it saw |
 | `llama.trips` | Check for a trip now and list every recorded vacation / getaway |
+| `llama.memories` | Check for new core memories now and list them all |
 | `llama.pregdebug First Last` / `llama.testbirth First Last` | Pregnancy visibility details / dry-run a birth announcement (never journaled) |
 | `llama.journal_undo First Last [count]` | Remove the last journal entries for a sim |
 
@@ -350,12 +363,14 @@ Two paths to change settings:
 | `group_text_max_participants` | `4` | ✅ | Max group size (2-8) |
 | `group_text_dropoff_enabled` | `true` | ✅ | Gentle "someone got busy" drop-off after round 1 |
 | `birth_announcements` | `true` | ❌ | Texts from new parents when someone close has a baby |
+| `core_memories_enabled` | `true` | ✅ | Core memories on / off. Off = none are made and sims don't bring them up; saved ones are kept |
+| `core_memory_popups` | `true` | ✅ | A small notification when a new core memory is made |
 | `social_enabled` | `true` | ✅ | Llamagram on / off |
 | `social_post_popups` | `true` | ✅ | Friends' new posts pop up (off = inbox only) |
 | `social_comment_popups` | `true` | ✅ | Comment / like / follower pop-ups on your posts (off = inbox only) |
 | `social_npc_post_weight` | `25` | ❌ | How often friends post, relative to call:50 / text:50. 0 = never |
 
-Per-save data (journal, milestones, group threads, contact preferences, past events, interactions, Llamagram feed, trips) lives in `Documents/Electronic Arts/The Sims 4/saves/Llamafone/Slot_NNNNNNNN/`. Multiple saves get their own folders — no cross-contamination.
+Per-save data (journal, milestones, group threads, contact preferences, past events, interactions, Llamagram feed, trips, core memories) lives in `Documents/Electronic Arts/The Sims 4/saves/Llamafone/Slot_NNNNNNNN/`. Multiple saves get their own folders — no cross-contamination.
 
 ---
 
@@ -433,6 +448,7 @@ src/
     births.py                   birth announcements: complete_pregnancy hook, snapshot watcher, household-switch sweep
     social.py                   Llamagram: posts, comment passes, followers / fame, inbox, Feed.json
     trips.py                    trip memory: travel-group watcher, Trips.json, trip lines in prompts
+    core_memories.py            core memories: made from recorded events and big conversations, CoreMemories.json, list / edit screens
     interactions.py             logs in-person interactions via Relationship.add_relationship_bit
     group_texts.py              persistent group thread storage (per save)
     contact_prefs.py            per-pair contact prefs (state + note) + relationship_events (origin, etc.)

@@ -244,6 +244,16 @@ class Runner:
         g.load_save("Slot_00000001", real)
         g.run()
 
+        def group():
+            g.phone.send_group_text(three, "movie night?")
+            g.load_save("Slot_00000002", other)
+        three = self.choose(main)[:3]
+        if len(three) == 3:
+            self.situation(f"{main.first_name} loads another save during a group text", [main], group, clean)
+            g.load_save("Slot_00000001", real)
+            self.situation(f"{main.first_name} is back, and texts the group again", [main],
+                           lambda: g.phone.send_group_text(three, "still on?"), self.shown_check(), expect=3)
+
     TILES = ("LlamafoneMessagesInteraction", "LlamafoneTextInteraction", "LlamafoneCallInteraction", "LlamafoneSettingsInteraction",
              "LlamafonePhotosInteraction", "LlamafonePostInteraction", "LlamafoneNotificationsInteraction", "LlamafoneDatingInteraction")
 

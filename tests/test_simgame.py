@@ -53,7 +53,7 @@ def know(a, b, friends, romance=0, *bits):
 
 
 know(1, 2, 90, 80, "romantic-Married"); know(1, 3, 60, 0, "family_parent"); know(2, 3, 50); know(1, 4, 70); know(2, 4, 30)
-know(1, 5, 40, 0, "friendship-friend"); know(1, 6, 55, 0, "friendship-good_friends"); know(2, 5, -45, 0, "friendship-despised"); know(1, 8, 35); know(2, 7, 20, 0, "friendship-friend")
+know(1, 5, 40, 0, "friendship-friend"); know(1, 6, 55, 0, "friendship-good_friends"); know(2, 5, -45, 0, "friendship-despised"); know(1, 8, 35); know(2, 7, 20, 50, "friendship-friend", "romantic-Dating")
 NOW = 100 * DAY + 10 * 90000
 WORLD = {"format": 1, "version": "test", "now": {"ticks": NOW}, "active_household": 100, "active_sim": 1, "zone": 9, "lot_name": "Bright House", "sims": SIMS,
          "households": {str(h): {"name": n, "home_zone_id": z, "hidden": False, "funds": 500, "sims": [s["id"] for s in S if s["household_id"] == h]}
@@ -73,6 +73,17 @@ chk("family, from the genealogy", g.phone._get_family_relationship(g.sim("Dot Fi
 chk("work", ctx.get_sim_work_status(ada) == "supposed to be at work right now", ctx.get_sim_work_status(ada))
 chk("contacts have scores", {c["name"]: c["friendship"] for c in g.contacts(ada)}.get("Eli Stone") == 40, g.contacts(ada))
 again = json.loads(json.dumps(capture.Capture().world()))
+by_name = {c["name"]: c for c in g.contacts(ada)}
+chk("romance is read, and only where there is some", (by_name["Ben Bright"]["romance"], by_name["Eli Stone"]["romance"]) == (80, 0), by_name)
+chk("a married couple's status", "Married" in by_name["Ben Bright"]["status"], by_name["Ben Bright"])
+gus = {c["name"]: c for c in g.contacts(ben)}["Gus Moor"]
+said = g.phone._describe_relationship(gus, recipient=ben)
+chk("a dating couple: status and feelings reach the prompt", "Dating" in gus["status"] and "Romantic feelings: strong romantic attraction" in said, said)
+L = g.phone._romance_label
+chk("a slightly negative score isn't an ex; a clearly bad one is", L(-6) is None and "post-breakup" in L(-20) and "bitter" in L(-60), [L(-6), L(-20), L(-60)])
+c = dict(by_name["Fay Stone"], romance=-6); d = dict(c, romance=-40)
+says = [("former OR strained" in g.phone._describe_relationship(x, recipient=ada)) for x in (c, d)]
+chk("the 'former romance' note follows the same line", says == [False, True], says)
 chk("captures without errors", again["errors"] == {}, again["errors"])
 bad = []
 for part in ("active_household", "active_sim", "zone", "lot_name", "households", "zones", "weather", "season", "clubs", "travel_group", "calendar"):
@@ -103,8 +114,14 @@ r = simtest.Runner(g, 3)
 res = r.run("0")
 names = [x["name"] for x in res]
 chk("every feature is tried", all(any(w in n for n in names) for w in ("texts Ada", "Ada answers", "calls Ada", "Ada texts", "Ada calls", "a group", "(public)", "sees it", "posts a photo", "big moment", "another save")), names)
-wrong = [(x["name"], x["problems"]) for x in res if x["problems"] and "another save" not in x["name"]]
-chk("nothing wrong, except in the save-switch case", not wrong, wrong)
+wrong = [(x["name"], x["problems"]) for x in res if x["problems"]]
+chk("nothing wrong, including replies that arrive after loading another save", not wrong and sum("another save" in n for n in names) >= 1, wrong)
+got = []
+g.api_client.call_ai_async([{"role": "user", "content": "x"}], callback=lambda t, e: got.append(t))
+g.save_id.get_current_save_id, g.save_id._last_handled_save_id = (lambda: "Slot_00000009"), "Slot_00000009"   # what Save As does
+g.run()
+chk("Save As isn't a switch: the reply still arrives", len(got) == 1)
+g.load_save("Slot_00000001", g.data); g.run()
 r.TILES = ("LlamafoneMessagesInteraction", "LlamafoneSettingsInteraction")
 r.results = []; r.press_everything(ada, 40)
 chk("pressing buttons", len(r.results) == 2 and not any(x["problems"] for x in r.results), [(x["name"], x["problems"]) for x in r.results])

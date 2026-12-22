@@ -74,6 +74,11 @@ def fence(home):
             check(path)
             if both and a:
                 check(a[0])
+            for wait in (0.05, 0.2, 0.5):   # Windows locks new files for a moment (virus scan)
+                try:
+                    return real(path, *a, **k)
+                except PermissionError:
+                    time.sleep(wait)
             return real(path, *a, **k)
         setattr(os, name, safe)
     for name in ("remove", "unlink", "rmdir", "mkdir", "makedirs", "utime", "chmod"):
@@ -162,7 +167,11 @@ class Relationships:
     def relationship_tracks_gen(self, tid, track_type=None):
         return iter([_named(n, get_value=lambda s, v=v: v)() for n, v in self.data.get(str(tid), {}).get("tracks", ())])
 
-    def get_relationship_score(self, tid, track=None): return self.data.get(str(tid), {}).get("score") or 0
+    def get_relationship_score(self, tid, track=None):
+        row = self.data.get(str(tid), {})
+        if track is None:
+            return row.get("score") or 0
+        return next((v for n, v in row.get("tracks", ()) if n == track.__name__), 0)
 
     def check_and_track_relationship(self, tid):
         self.data.setdefault(str(tid), {"bits": [], "tracks": [], "score": 0})

@@ -123,7 +123,7 @@ def switched(began):
     gone = load != _load_number() or (now is not None and now != sid
                                       and now != getattr(_save_id, "_last_handled_save_id", None))
     if gone:
-        _log("save switched while a photo was on its way; dropped, nothing written")
+        _log("save switched while an answer was on its way; dropped, nothing written")
     return gone
 
 

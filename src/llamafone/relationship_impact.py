@@ -167,13 +167,13 @@ def _get_tracks():
     identity check fails, the track is treated as unresolved."""
     if _TRACK_CACHE[2]:
         return _TRACK_CACHE[0], _TRACK_CACHE[1]
-    _TRACK_CACHE[2] = True
     try:
         import services
         from sims4.resources import Types
         im = services.get_instance_manager(Types.STATISTIC)
     except Exception as e:
         _log(f"instance_manager unavailable: {type(e).__name__}: {e}")
+        _TRACK_CACHE[2] = True
         return None, None
     # NAME-first now: 16650 for friendship was documented; 16651 for
     # romance was extrapolated and empirically may resolve to the WRONG
@@ -244,6 +244,7 @@ def _get_tracks():
                 pass
     _TRACK_CACHE[0] = f_track
     _TRACK_CACHE[1] = r_track
+    _TRACK_CACHE[2] = True   # last: other threads read this while it's being filled
     return f_track, r_track
 
 

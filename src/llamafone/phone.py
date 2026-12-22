@@ -80,8 +80,9 @@ _pending_reply_key = None
 # save -- a stale Timer firing in the new save's context would write into
 # the wrong conversation. See save_id._on_save_loaded.
 _active_timers = []
-# Goes up on every save switch, so a photo request still in flight can tell
-# it belongs to the save the player left (photos.switched).
+# Goes up on every save switch, so a request still in flight can tell it
+# belongs to the save the player left (photos.switched; api_client checks it
+# for every request).
 _load_epoch = 0
 _active_timers_lock = threading.Lock()
 
@@ -3742,7 +3743,7 @@ def _describe_relationship(contact, recipient=None, private=True):
              "former" in status_low or "divorced" in status_low or
              "brokenup" in status_low or "brokenengagement" in status_low or
              "badromance" in status_low or "rejected" in status_low or
-             "cheat" in status_low or (romance is not None and romance < 0))
+             "cheat" in status_low or (romance is not None and romance <= _SOUR_ROMANCE))
     is_estranged = ("nolonger" in status_low or "estranged" in status_low or
                     "hasbeenfriends" in status_low or "lostfriends" in status_low or
                     "awkward" in status_low or "betrayal" in status_low or
@@ -4107,6 +4108,9 @@ def _friendship_label(score):
     return "enemies"
 
 
+_SOUR_ROMANCE = -20   # at or below this, romance has gone bad
+
+
 def _romance_label(score):
     """Convert a Sims 4 romance score to a label.
     Positive = degrees of attraction. Negative = degrees of romantic friction
@@ -4123,9 +4127,11 @@ def _romance_label(score):
         return "growing romantic interest"
     if score >= 1:
         return "mild attraction"
+    # A little below zero can be one turned-down flirt between friends; it
+    # doesn't mean they were ever together. A real breakup has its own tag.
+    if score > _SOUR_ROMANCE:
+        return None
     # Negative romance — they were once romantic, now there's friction
-    if score >= -19:
-        return "lingering awkwardness from past romance"
     if score >= -49:
         return "post-breakup friction — recent or unresolved"
     return "bitter breakup / hostile former romance"

@@ -921,8 +921,23 @@ def call_ai_async(messages, system=None, use_fast_model=False, callback=None, ma
                         model, config.get_model()
         callback: function(text: str | None, error: str | None) called when done
 
+    If the player loads another save before the answer arrives, it's dropped
+    and `callback` never runs: it would write into the save they're in now.
+
     Returns the background Thread object.
     """
+    try:
+        from . import photos as _photos
+        began = _photos.session()
+    except Exception:
+        began = None
+    if callback and began is not None:
+        deliver = callback
+
+        def callback(text, error):
+            if not _photos.switched(began):
+                deliver(text, error)
+
     def _request():
         if not config.is_configured():
             if callback:

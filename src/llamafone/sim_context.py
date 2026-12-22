@@ -192,76 +192,23 @@ def _read_relationship_for_target(rt, target_sim_id, sim_manager):
     except Exception:
         pass
 
-    # Get friendship/romance scores
+    # Get friendship/romance scores, the way the game does (checked in
+    # relationship_tracker.pyc). Without a track, get_relationship_score
+    # gives friendship. This used to look for the Relationship object through
+    # find_relationship / _relationships, which the tracker doesn't have, so
+    # romance was always 0 and every romantic label below was dropped.
     friendship, romance = 0, 0
-
-    # Locate the Relationship object — try several APIs since the access pattern
-    # varies across game versions.
-    rel = None
     try:
-        if hasattr(rt, "find_relationship"):
-            rel = rt.find_relationship(target_sim_id)
+        friendship = int(rt.get_relationship_score(target_sim_id) or 0)
     except Exception:
-        rel = None
-    if rel is None:
-        try:
-            rel = rt.relationships[target_sim_id]
-        except Exception:
-            try:
-                rel = rt._relationships[target_sim_id]
-            except Exception:
-                pass
-    if rel is None:
-        # Last resort: iterate
-        try:
-            container = getattr(rt, "_relationships", None) or getattr(rt, "relationships", None)
-            if container is not None:
-                items = container.values() if hasattr(container, "values") else container
-                for r in items:
-                    try:
-                        if (getattr(r, "sim_id_a", None) == target_sim_id or
-                            getattr(r, "sim_id_b", None) == target_sim_id):
-                            rel = r
-                            break
-                    except Exception:
-                        continue
-        except Exception:
-            pass
-
-    # Read both tracks from the relationship object
-    if rel is not None:
-        try:
-            tracks = (getattr(rel, "_relationship_tracks", None) or
-                      getattr(rel, "relationship_tracks", None) or
-                      getattr(rel, "tracks", None))
-            if tracks:
-                track_iter = tracks.values() if hasattr(tracks, "values") else tracks
-                for track in track_iter:
-                    try:
-                        tn = type(track).__name__.lower()
-                        val = int(track.get_value())
-                        if "romance" in tn:
-                            romance = val
-                        elif "friendship" in tn or "friend" in tn or "acquaint" in tn:
-                            friendship = val
-                    except Exception:
-                        continue
-        except Exception:
-            pass
-
-    # Fallback for friendship via the single-score API (doesn't help with romance)
-    if friendship == 0:
-        try:
-            fn = getattr(rt, "get_relationship_score", None)
-            if fn:
-                try:
-                    val = fn(target_sim_id)
-                    if val is not None:
-                        friendship = int(val)
-                except Exception:
-                    pass
-        except Exception:
-            pass
+        pass
+    try:
+        from . import relationship_impact
+        romance_track = relationship_impact._get_tracks()[1]
+        if romance_track is not None:
+            romance = int(rt.get_relationship_score(target_sim_id, romance_track) or 0)
+    except Exception:
+        pass
 
     # If any bit indicates the relationship is now platonic ("Just Friends" etc.),
     # treat the whole relationship as platonic and strip all romantic bits.

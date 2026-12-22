@@ -359,6 +359,7 @@ def _attach_images(messages, provider):
     out = []
     for m in messages:
         m = dict(m)
+        m.pop("unmet", None)   # only for the dev recordings; never sent
         pics = [base64.b64encode(b).decode("ascii") for b in m.pop("images", None) or ()]
         text = str(m.get("content", ""))
         if not pics:

@@ -186,6 +186,10 @@ chk("names someone knows stay", "Miley" in ph.name_hider(T2, FRAN, [APOLLO, AKS]
 SIMS[7].age = "TODDLER"; chk("age as it was in the photo", "newborn baby" in ph.facts_for(T2, FRAN, AKS)); SIMS[7].age = "BABY"
 NOW[0] += 3 * 1500 * 60 * 24; chk("old photo says when, by the game clock", "Taken 3 days ago" in ph.facts_for(T1, FRAN, APOLLO), ph.facts_for(T1, FRAN, APOLLO)); NOW[0] -= 3 * 1500 * 60 * 24
 
+u = ph.unmet_names(T2, FRAN, [APOLLO, AKS])
+chk("unmet names, for the dev checks", u.get("Apollo Woodruff") == ["Miley", "Bea"] and u.get("Aksel Hansen") == ["Bea"] and u["*"] == ["Miley", "Bea"], u)
+chk("a name the sender said doesn't count", "Miley" not in ph.unmet_names(T2, FRAN, [APOLLO], heard="meet Miley!")["Apollo Woodruff"])
+
 # --- 4. The request, per provider -------------------------------------------
 B = base64.b64encode(JPG).decode()
 msg = [{"role": "user", "content": "hi", "images": [JPG]}]

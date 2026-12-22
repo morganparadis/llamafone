@@ -1656,6 +1656,8 @@ def _generate_comments(post_id, attempt=0):
         message = {"role": "user", "content": prompt}
         if picture is not None:
             message["images"] = [picture]
+            message["unmet"] = photos.unmet_names(post["photo"]["tex"], poster_si, [c[0] for c in cands],
+                                                  heard=post.get("text") or "")
         api_client.call_ai_async([message], system=system,
                                  use_fast_model=True, callback=_on_result, max_tokens=1500)
     except Exception as e:

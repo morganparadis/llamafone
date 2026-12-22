@@ -94,6 +94,47 @@ chk("tokens: Ollama", usage({"prompt_eval_count": 100, "eval_count": 9}) == dict
 chk("tokens: an answer without counts, or not JSON", usage({"error": "x"}) is None and (ANSWER.__setitem__(0, "<html>"), api._curl("http://x", {}, "{}"), api.last_usage())[2] is None)
 api.subprocess.run = run_real
 chk("report line shows tokens and time", "average 100 tokens in (60 from cache), 9 out, 2.0s" in replay.stats([{"text": "hey", "seconds": 2.0, "usage": want}]), replay.stats([{"text": "hey", "seconds": 2.0, "usage": want}]))
+
+# --check: every rule, on made-up replies.
+import reply_checks as rc
+import llamafone.save_id as save_id
+save_id.get_current_save_id = lambda: "S"
+def rec(kind="_REPLY_SYSTEM", content="Fran just texted Apollo: \"hi\"", system="CORE_MEMORY: <...>", language="English", **m):
+    return {"_kind": "llamafone.phone." + kind, "_values": {"language": language}, "system": system, "messages": [dict(m, content=content)]}
+def bad(reply, **k): return "; ".join(rc.check(rec(**k), reply)[0])
+GOOD = "hey, you around later?\nthinking of making that soup\nMOOD: happy"
+chk("a normal reply passes", rc.check(rec(), GOOD) == ([], []), rc.check(rec(), GOOD))
+chk("tags in the middle of a message", "hidden tag" in bad("hey MOOD: happy there\nso anyway"))
+chk("empty, or only tags", bad(" ") == "empty reply" and "nothing left" in bad("MOOD: sad"))
+chk("too long / formatting / out of character / unfilled blank", all(w in bad(t) for t, w in (("hi there\n" * 9, "too long"), ("---\n# Hi\nyo", "formatting"), ("As an AI, I can't", "breaks character"), ("hi {main_name}", "blank"))))
+ES = "hola, qué tal estás hoy, pensaba en hacer una sopa para la cena y luego ver una película contigo"
+EN = "hey what are you doing later, i was thinking of making that soup for you and me and it is so good"
+chk("language, both ways", "English" in bad(ES) and "not Spanish" in bad(EN, language="Spanish") and not bad(ES, language="Spanish") and not bad(EN))
+chk("core memory from everyday chat fails", "everyday chat" in bad("sounds good!\nCORE_MEMORY: Apollo and Fran planned to make soup."))
+f, l = rc.check(rec(), "we're done, Fran.\nCORE_MEMORY: Apollo broke up with Fran by text.")
+chk("a real turning point is only flagged to read", not f and l == ["new core memory: Apollo broke up with Fran by text."], (f, l))
+chk("core memory nobody asked for", "none was asked" in bad("we're done\nCORE_MEMORY: It ended.", system="x"))
+P = dict(image_files=["a.jpg"], unmet={"Apollo Woodruff": ["Miley"]})
+chk("photo: description needed, unmet sims not named", "no photo description" in bad("cute", **P) and "names Miley" in bad("aw is that Miley?\nPHOTO: A baby.", **P) and not bad("aw who's this?\nPHOTO: A baby.", **P))
+C = dict(kind="_COMMENTS_SYSTEM", content="POST:\nhi\n\nCANDIDATES:\n- Apollo Woodruff -- friend; adult\n- Bea Moss -- stranger; elder", image_files=["a.jpg"], unmet={"Bea Moss": ["Miley"], "*": ["Miley"]})
+def comments(*items): return json.dumps([{"verdict": "good", "photo": "A baby."}] + list(items))
+chk("comments: fine", not bad(comments({"name": "Apollo Woodruff", "comment": "Miley!!"}, {"handle": "@fan", "comment": "aww"}), **C), bad(comments({"name": "Apollo Woodruff", "comment": "Miley!!"}), **C))
+got = bad(comments({"name": "Luca Moss", "comment": "hi"}, {"name": "Bea Moss", "comment": "hi Miley"}, {"handle": "@bea_moss", "comment": "x"}, {"handle": "@z", "comment": "Miley <3"}), **C)
+chk("comments: outsider, unmet name, fan with a real name", all(w in got for w in ("Luca Moss commented but", "Bea Moss names Miley", "real sim's name", "@z names Miley")), got)
+chk("comments: unreadable, no verdict", "can't be read" in bad("sorry, no", **C) and "no verdict" in bad('[{"name": "Bea Moss", "comment": "x"}]', **C))
+
+SENT.clear(); code, out = run("--check")
+chk("free check of recorded replies: sends nothing, finds the missing photo line", code == 1 and not SENT and "FAIL #2" in out and "no photo description" in out and "1 of 2 replies pass" in out and "1 requests had failed" in out, out)
+chk("exit code 0 when all pass", run("--check", "--pick", "1")[0] == 0, run("--check", "--pick", "1"))
+api._call_claude = lambda key, model, mt, system, messages: SENT.append(messages) or ("ok then\nPHOTO: A tree.", None)
+code, out = run("--check", "--runs", "2"); chk("--check alone never sends", not SENT)
+code, out = run("--check", "--send", "--runs", "2")
+chk("fresh replies, one version", code == 1 and len(SENT) == 4 and "4 requests (2 prompts x 1 version x 2 runs)" in out, out)
+SENT.clear(); code, out = run("--check", "--code", "--send", "--runs", "1", "--pick", "photo")
+chk("with --code: judged on the new wording", code == 0 and len(SENT) == 2 and "new: 1 replies, 0 errors" in out and "1 of 1 replies pass" in out, out)
+api._call_claude = lambda *a: (None, "overloaded")
+chk("all requests failing isn't a pass", run("--check", "--send", "--runs", "1")[0] == 1)
+chk("unmet names never go to the AI", "unmet" not in json.dumps(api._attach_images([{"role": "user", "content": "x", "images": [JPG], "unmet": {"a": ["b"]}}], "claude")))
 real = replay.current_templates()
 chk("finds the real templates", {"llamafone.phone._CALL_SYSTEM", "llamafone.phone._TEXT_SYSTEM", "llamafone.social._COMMENTS_SYSTEM"} <= set(real), sorted(real))
 print("RESULT: ALL PASS" if not fails else f"RESULT: {len(fails)} FAIL: {fails}")

@@ -500,6 +500,23 @@ def facts_for_crowd(tex, poster_si, viewers):
     return "\n".join(lines)
 
 
+def unmet_names(tex, sender_si, viewers, heard=""):
+    """{viewer: [first names of sims in the photo they haven't met]}, without
+    names already in `heard`. For checking recorded replies in development;
+    never part of a prompt. "*" is for viewers who know nobody here (fans)."""
+    try:
+        taken = {getattr(s, "first_name", "") for s in [sender_si] + list(viewers)}
+        subs = [(sid, name.split(" ")[0]) for sid, name, _age in _subjects(tex) or ()
+                if name and name != "someone" and sid != str(sender_si.sim_id)]
+        subs = [(sid, n) for sid, n in subs if n not in taken and not re.search(rf"\b{re.escape(n)}\b", heard or "")]
+        out = {_name(v): [n for sid, n in subs if not knows(v, sid)] for v in viewers}
+        out["*"] = [n for _sid, n in subs] if len(viewers) != 1 else []
+        return {k: v for k, v in out.items() if v}
+    except Exception as e:
+        _log(f"unmet_names: {type(e).__name__}: {e}")
+        return {}
+
+
 def name_hider(tex, sender_si, viewers, heard=""):
     """A function that takes the names of sims in the photo whom no viewer
     has met out of the rest of the prompt (the sender's household list and

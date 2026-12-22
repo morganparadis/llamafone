@@ -4911,6 +4911,8 @@ def send_text(contact, player_message, callback=None, output=None,
     message = {"role": "user", "content": prompt}
     if photo:
         message["images"] = [photo["bytes"]]
+        message["unmet"] = photos.unmet_names(photo["tex"], main_si, [contact.get("sim_info")],
+                                              heard=f"{history_block}\n{player_message}")
     return api_client.call_ai_async(
         [message],
         system=system,

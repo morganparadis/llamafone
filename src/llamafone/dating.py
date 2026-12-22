@@ -793,6 +793,12 @@ def _seeker_knows_candidate(seeker_si, candidate_id, known_ids):
     return False
 
 
+def is_stranger(seeker_si, other_si):
+    """No relationship of any kind, and not in the same household."""
+    return not (_seeker_knows_candidate(seeker_si, other_si.sim_id, _seeker_known_sim_ids(seeker_si))
+                or _in_seeker_household(seeker_si, other_si))
+
+
 def _in_seeker_household(seeker_si, candidate_si):
     try:
         hh_a = getattr(seeker_si, "household", None)

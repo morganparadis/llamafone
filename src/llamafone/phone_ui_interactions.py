@@ -95,9 +95,10 @@ def _gather_contact_choices(main_sim_info):
     return out
 
 
-def _show_message_input(kind, anchor_sim, contact, on_submit):
+def _show_message_input(kind, anchor_sim, contact, on_submit, on_cancel=None, initial=""):
     """Open a single-field text-input dialog for the message body.
-    Same protobuf-injection trick as the Reply dialog in phone.py."""
+    Same protobuf-injection trick as the Reply dialog in phone.py.
+    `on_cancel` also covers an empty message; `initial` prefills the box."""
     try:
         from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
@@ -127,6 +128,8 @@ def _show_message_input(kind, anchor_sim, contact, on_submit):
                 # via the FACTORY_TUNABLES `height` range, and we can write
                 # it directly on the protobuf.
                 ti.height = 100
+                if initial:
+                    ti.initial_value = LocalizationHelperTuning.get_raw_text(initial)
                 return msg
 
         dialog = _MessageDialog.TunableFactory().default(
@@ -140,11 +143,15 @@ def _show_message_input(kind, anchor_sim, contact, on_submit):
         def _on_response(response_dialog):
             try:
                 if not response_dialog.accepted:
+                    if on_cancel:
+                        on_cancel()
                     return
                 message = (response_dialog.text_input_responses or {}).get(
                     _MESSAGE_INPUT, ""
                 ).strip()
                 if not message:
+                    if on_cancel:
+                        on_cancel()
                     return
                 on_submit(message)
             except Exception:
@@ -167,7 +174,7 @@ def _show_message_input(kind, anchor_sim, contact, on_submit):
         return False
 
 
-def _show_recipient_picker(kind, anchor_sim, on_picked):
+def _show_recipient_picker(kind, anchor_sim, on_picked, on_cancel=None):
     """
     Open a UiSimPicker scoped to the player's contacts. On selection,
     calls `on_picked(contact_dict)`. Returns True on dialog construction
@@ -240,9 +247,13 @@ def _show_recipient_picker(kind, anchor_sim, on_picked):
         def _on_response(response_dialog):
             try:
                 if not response_dialog.accepted:
+                    if on_cancel:
+                        on_cancel()
                     return
                 picked = list(getattr(response_dialog, "picked_results", None) or ())
                 if not picked:
+                    if on_cancel:
+                        on_cancel()
                     return
                 # picked_results contains the option_id of the chosen row.
                 # We mapped that to the small index 0..N-1, so look up
@@ -300,24 +311,40 @@ class _LlamafonePhoneInteractionBase(SuperInteraction):
         return result
 
 
-def _start_outbound(kind, sim_info):
-    """Recipient picker -> message dialog -> phone.send_call / send_text."""
+def _send_when_ready(open_input, send):
+    """on_message for a message box: send, or if the mod isn't set up yet, say
+    so and reopen the box with what the player typed."""
+    def _on_message(message):
+        if _mod_ready():
+            send(message)
+        else:
+            open_input(message)
+    return _on_message
+
+
+def _start_outbound(kind, sim_info, back=None):
+    """Recipient picker -> message dialog -> phone.send_call / send_text.
+    `back` runs when the player cancels."""
     def _on_recipient(contact):
         _log(f"_start_outbound picked kind={kind} name={contact.get('name','?')} sid={getattr(contact.get('sim_info'), 'sim_id', '?')}")
-        def _on_message(message):
+        def _send(message):
             _log(f"_start_outbound dispatching kind={kind} to name={contact.get('name','?')}")
             if kind == "call":
                 phone.send_call(contact, message)
             else:
-                phone.send_text(contact, message)
-        if not _show_message_input(kind, sim_info, contact, _on_message):
+                phone.send_text(contact, message, sender_si=sim_info)
+        def _open(initial=""):
+            return _show_message_input(kind, sim_info, contact, _send_when_ready(_open, _send),
+                                       on_cancel=back, initial=initial)
+        if not _open():
             notifications.show_error("Couldn't open the message dialog.")
 
-    if not _show_recipient_picker(kind, sim_info, _on_recipient):
+    if not _show_recipient_picker(kind, sim_info, _on_recipient, on_cancel=back):
         # Picker reported its own error via notifications.show_error if
         # the cause was "no contacts"; only show a generic fallback if
         # construction itself failed.
-        return
+        if back:
+            back()
 
 
 # ---------------------------------------------------------------------------
@@ -340,7 +367,7 @@ def _get_group_max_participants():
     return max(2, min(8, raw))
 
 
-def _show_recipient_picker_multi(sim_info, max_pick, on_picked_list):
+def _show_recipient_picker_multi(sim_info, max_pick, on_picked_list, on_cancel=None):
     """Multi-select variant of _show_recipient_picker. Callback gets a
     LIST of contact dicts (1..max_pick). Returns True on dialog
     construction, False otherwise. Same picker construction as the
@@ -420,9 +447,13 @@ def _show_recipient_picker_multi(sim_info, max_pick, on_picked_list):
         def _on_response(response_dialog):
             try:
                 if not response_dialog.accepted:
+                    if on_cancel:
+                        on_cancel()
                     return
                 picked = list(getattr(response_dialog, "picked_results", None) or ())
                 if not picked:
+                    if on_cancel:
+                        on_cancel()
                     return
                 contacts = []
                 for opt in picked:
@@ -451,7 +482,7 @@ def _show_recipient_picker_multi(sim_info, max_pick, on_picked_list):
         return False
 
 
-def _show_group_message_input(sim_info, contacts, on_message):
+def _show_group_message_input(sim_info, contacts, on_message, on_cancel=None, initial=""):
     """Message-input dialog for a group text. Same dialog construction
     pattern as _show_message_input (subclass UiDialogTextInputOkCancel
     and inject the text_input protobuf directly) -- factory kwargs
@@ -462,7 +493,9 @@ def _show_group_message_input(sim_info, contacts, on_message):
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
 
         names = [c.get("name", "?") for c in contacts]
-        if len(names) == 2:
+        if len(names) == 1:
+            recipient_label = names[0]
+        elif len(names) == 2:
             recipient_label = f"{names[0]} and {names[1]}"
         else:
             recipient_label = ", ".join(names[:-1]) + f", and {names[-1]}"
@@ -482,6 +515,8 @@ def _show_group_message_input(sim_info, contacts, on_message):
                 ti = msg.text_input.add()
                 ti.text_input_name = _MESSAGE_INPUT
                 ti.height = 100
+                if initial:
+                    ti.initial_value = LocalizationHelperTuning.get_raw_text(initial)
                 return msg
 
         dialog = _GroupMessageDialog.TunableFactory().default(
@@ -495,11 +530,15 @@ def _show_group_message_input(sim_info, contacts, on_message):
         def _on_response(response_dialog):
             try:
                 if not response_dialog.accepted:
+                    if on_cancel:
+                        on_cancel()
                     return
                 message = (response_dialog.text_input_responses or {}).get(
                     _MESSAGE_INPUT, ""
                 ).strip()
                 if not message:
+                    if on_cancel:
+                        on_cancel()
                     return
                 on_message(message)
             except Exception:
@@ -517,10 +556,11 @@ def _show_group_message_input(sim_info, contacts, on_message):
         return False
 
 
-def _start_outbound_text_or_group(sim_info):
+def _start_outbound_text_or_group(sim_info, back=None):
     """Send-Text entry point: multi-select picker -> route by count.
     1 contact  -> phone.send_text (existing 1:1 path, unchanged)
-    2+ contacts -> phone.send_group_text (new)."""
+    2+ contacts -> phone.send_group_text (new).
+    `back` runs when the player cancels."""
     max_pick = _get_group_max_participants()
 
     def _on_picked(contacts):
@@ -532,22 +572,29 @@ def _start_outbound_text_or_group(sim_info):
         if len(contacts) == 1:
             # Route to existing 1:1 path exactly as _start_outbound would
             contact = contacts[0]
-            def _on_message(message):
+            def _send(message):
                 _log(f"_start_outbound_text_or_group dispatching TEXT to name={contact.get('name','?')}")
-                phone.send_text(contact, message)
-            if not _show_message_input("text", sim_info, contact, _on_message):
+                phone.send_text(contact, message, sender_si=sim_info)
+            def _open(initial=""):
+                return _show_message_input("text", sim_info, contact, _send_when_ready(_open, _send),
+                                           on_cancel=back, initial=initial)
+            if not _open():
                 notifications.show_error("Couldn't open the message dialog.")
             return
 
         # Group text path
-        def _on_group_message(message):
+        def _send_group(message):
             _log(f"_start_outbound_text_or_group dispatching GROUP TEXT to {picked_debug}")
-            phone.send_group_text(contacts, message)
-        if not _show_group_message_input(sim_info, contacts, _on_group_message):
+            phone.send_group_text(contacts, message, sender_si=sim_info)
+        def _open_group(initial=""):
+            return _show_group_message_input(sim_info, contacts, _send_when_ready(_open_group, _send_group),
+                                             on_cancel=back, initial=initial)
+        if not _open_group():
             notifications.show_error("Couldn't open the group-text message dialog.")
 
-    if not _show_recipient_picker_multi(sim_info, max_pick, _on_picked):
-        return
+    if not _show_recipient_picker_multi(sim_info, max_pick, _on_picked, on_cancel=back):
+        if back:
+            back()
 
 
 class LlamafoneCallInteraction(_LlamafonePhoneInteractionBase):
@@ -653,14 +700,14 @@ class LlamafoneRelMessagesInteraction(_LlamafoneRelPanelBase):
         _log(f"{type(self).__name__}: thread with {name} from the Relationships panel "
              f"({len(thread['messages']) if thread else 0} messages)")
         if thread is None:
-            notifications.show("Llamafone", f"No texts with {getattr(target_si, 'first_name', '') or name} yet.")
-            return
+            thread = {"kind": "direct", "title": name, "other_id": str(target_si.sim_id), "messages": []}
         _show_thread(sim_info, thread)
 
 
 class LlamafoneMessagesInteraction(_LlamafonePhoneInteractionBase):
-    """Llamafone > Messages: every text thread, newest first. Read-only,
-    and no AI call, so it opens before setup too."""
+    """Llamafone > Messages: every text thread, newest first, and a way to
+    text from each. Reading makes no AI call, so it opens before setup too;
+    setup is checked when the player sends."""
     _needs_ai = False
 
     def _fire(self):
@@ -687,6 +734,14 @@ def _group_text_feature_enabled():
         return True
 
 
+def _start_new_text(sim_info, back=None):
+    """The Send Text tile's flow, also behind New text in Messages."""
+    if _group_text_feature_enabled():
+        _start_outbound_text_or_group(sim_info, back)
+    else:
+        _start_outbound("text", sim_info, back)
+
+
 class LlamafoneTextInteraction(_LlamafonePhoneInteractionBase):
     """Phone > Llamafone > Send Text -- pick 1 recipient for a direct text
     or up to N for a group text. Llamafone routes based on selection
@@ -694,11 +749,7 @@ class LlamafoneTextInteraction(_LlamafonePhoneInteractionBase):
     original single-select flow when group_text_enabled=False."""
 
     def _fire(self):
-        sim_info = getattr(self.sim, "sim_info", None) or self.sim
-        if _group_text_feature_enabled():
-            _start_outbound_text_or_group(sim_info)
-        else:
-            _start_outbound("text", sim_info)
+        _start_new_text(getattr(self.sim, "sim_info", None) or self.sim)
 
 
 # ---------------------------------------------------------------------------
@@ -2622,7 +2673,8 @@ _THREADS_PAGE_SIZE = 25
 
 def _show_threads(anchor_sim, page=0):
     """Llamafone > Messages: this sim's text threads, newest first,
-    _THREADS_PAGE_SIZE per page. Picking one opens the chat. Read-only."""
+    _THREADS_PAGE_SIZE per page. Picking one opens the chat; New text, at
+    the top of the first page, texts anyone."""
     from . import messages
     try:
         from sims4.localization import LocalizationHelperTuning
@@ -2639,8 +2691,10 @@ def _show_threads(anchor_sim, page=0):
     first = getattr(anchor_sim, "first_name", "") or "Your sim"
     _log(f"Messages: {len(threads)} thread(s) for {first}, page {page + 1}")
     if not threads:
-        notifications.show("Llamafone", f"No texts yet. When {first} texts someone, the thread shows up here.")
-        return True
+        from . import social
+        return social._ok_cancel(
+            anchor_sim, "Messages", f"No texts yet. When {first} texts someone, the thread shows up here.",
+            "New text", "Close", on_ok=lambda: _start_new_text(anchor_sim))
 
     start = page * _THREADS_PAGE_SIZE
     if start >= len(threads):
@@ -2648,6 +2702,7 @@ def _show_threads(anchor_sim, page=0):
     shown = threads[start:start + _THREADS_PAGE_SIZE]
     has_older = start + _THREADS_PAGE_SIZE < len(threads)
     older_id = len(shown)
+    new_id = older_id + 1
 
     try:
         title = "Messages" if page == 0 else f"Messages (page {page + 1})"
@@ -2667,6 +2722,18 @@ def _show_threads(anchor_sim, page=0):
             dialog.min_selectable = 1
         except Exception:
             pass
+        if page == 0:
+            try:
+                dialog.add_row(BasePickerRow(
+                    option_id=new_id,
+                    name=LocalizationHelperTuning.get_raw_text("New text..."),
+                    row_description=LocalizationHelperTuning.get_raw_text(
+                        "Text anyone in your contacts, or start a group." if _group_text_feature_enabled()
+                        else "Text anyone in your contacts."),
+                    is_enable=True,
+                ))
+            except Exception:
+                _log_exc("messages: new text row failed")
         for idx, t in enumerate(shown):
             try:
                 dialog.add_row(BasePickerRow(
@@ -2698,7 +2765,9 @@ def _show_threads(anchor_sim, page=0):
                     return
                 picked = list(getattr(response_dialog, "picked_results", None) or ())
                 idx = picked[0] if picked else None
-                if idx == older_id and has_older:
+                if idx == new_id:
+                    _start_new_text(anchor_sim, back=lambda: _show_threads(anchor_sim))
+                elif idx == older_id and has_older:
                     _show_threads(anchor_sim, page + 1)
                 elif idx is not None and 0 <= idx < len(shown):
                     _show_thread(anchor_sim, shown[idx],
@@ -2716,29 +2785,61 @@ def _show_threads(anchor_sim, page=0):
         return False
 
 
+def _text_from_thread(anchor_sim, thread, back=None):
+    """The message box for one thread. Canceling returns to the thread."""
+    from . import thread_send
+
+    def _reopen():
+        _show_thread(anchor_sim, thread, back=back)
+
+    def _send(message):
+        problem = thread_send.send(anchor_sim, thread, message)
+        _log(f"Messages: text to {thread['title']}" + (f" not sent: {problem}" if problem else ""))
+        if problem:
+            notifications.show("Llamafone", problem)
+            _reopen()
+
+    contacts = [{"sim_info": si, "name": name} for si, name in thread_send.target(anchor_sim, thread)["sims"]]
+
+    def _open(initial=""):
+        on_message = _send_when_ready(_open, _send)
+        if thread["kind"] == "group":
+            return _show_group_message_input(anchor_sim, contacts, on_message, on_cancel=_reopen, initial=initial)
+        return _show_message_input("text", anchor_sim, contacts[0], on_message, on_cancel=_reopen, initial=initial)
+    if not contacts or not _open():
+        notifications.show_error("Couldn't open the message dialog.")
+
+
 def _show_thread(anchor_sim, thread, page=0, back=None):
     """One thread as a chat, oldest at top, newest at the bottom. Long
     threads are split into pages (page 0 = newest); 'Earlier messages'
     goes back. Back returns to the thread list (`back`), or closes when
-    opened from the Relationships panel."""
-    from . import messages
+    opened from the Relationships panel. The newest page has the button to
+    text them; a dialog has two buttons, so when there are earlier messages
+    too, both are behind More."""
+    from . import messages, thread_send
     try:
         from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog import UiDialogOkCancel
 
-        pages = messages.pages(thread)
-        if not pages:
-            if back:
-                back()
-            return True
+        pages = messages.pages(thread) or [[]]
         page = max(0, min(page, len(pages) - 1))
         has_earlier = page + 1 < len(pages)
         text = messages.render(pages[page], getattr(anchor_sim, "first_name", "") or "")
+        if not pages[page]:
+            text = f"No texts with {thread['title'].split(' ')[0]} yet."
+        to = thread_send.target(anchor_sim, thread) if page == 0 else {"label": None, "note": None}
+        if to["note"]:
+            text += f'<p align="center"><br><font size="11">{messages._esc(to["note"])}</font></p>'
         title = thread["title"]
         if len(pages) > 1:
             title += f" ({page + 1}/{len(pages)})"
 
-        if has_earlier:
+        if to["label"] and has_earlier:
+            ok_label, cancel_label = "More...", "Back"
+        elif to["label"]:
+            ok_label, cancel_label = to["label"], "Back" if back else "Close"
+        elif has_earlier:
             ok_label, cancel_label = "Earlier messages", "Back"
         else:
             ok_label, cancel_label = "Back", "Close"
@@ -2762,10 +2863,26 @@ def _show_thread(anchor_sim, thread, page=0, back=None):
             elif back:
                 back()
 
+        def _more():
+            from . import social
+            social._picker(
+                anchor_sim, thread["title"], "",
+                [(to["label"], "Send a new text."), ("Earlier messages", f"Page 2 of {len(pages)}.")],
+                lambda i: (_show_thread(anchor_sim, thread, 1, back) if i
+                           else _text_from_thread(anchor_sim, thread, back)),
+                cancel="Back", on_cancel=lambda: _show_thread(anchor_sim, thread, 0, back))
+
         def _on_response(response_dialog):
             try:
                 accepted = getattr(response_dialog, "accepted", False)
-                if has_earlier:
+                if to["label"]:
+                    if not accepted:
+                        _go_back()
+                    elif has_earlier:
+                        _more()
+                    else:
+                        _text_from_thread(anchor_sim, thread, back)
+                elif has_earlier:
                     if accepted:
                         _show_thread(anchor_sim, thread, page + 1, back)
                     else:

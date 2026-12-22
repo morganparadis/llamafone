@@ -207,7 +207,7 @@ phone._refresh_milestones_for = lambda *a: None
 phone._describe_relationship = lambda *a, **k: "REL"
 phone._describe_recipient = lambda *a, **k: "RECIP"
 phone._apply_mood_from_text = lambda text, **k: phone.moodlets.extract_mood_tag(text)[0]
-phone._get_mutual_contacts = lambda c: []
+phone._get_mutual_contacts = lambda c, **k: []
 REPLY[0] = "omg you had a BABY?\nMOOD: happy\nPHOTO: A newborn asleep next to an elderly woman."
 ph.send(FRAN, {"name": "Apollo Woodruff", "sim_info": APOLLO}, T2, JPG, "look who's here")
 m, system = REQ[-1]

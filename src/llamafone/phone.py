@@ -4631,7 +4631,11 @@ def generate_reply(player_message, callback=None, output=None):
             return
 
         text, core_memory = core_memories.take_tag(text)
-        text_clean = _apply_mood_from_text(text, recipient=recipient, is_incoming=False, contact=contact)
+        mood_contact = contact
+        if conversation.get("stranger") and _dating.is_stranger(recipient, contact.get("sim_info")):
+            # Texted from Messages with no relationship: the mood can't start one.
+            mood_contact = None
+        text_clean = _apply_mood_from_text(text, recipient=recipient, is_incoming=False, contact=mood_contact)
         # Calls are a live two-way conversation -- the recipient is on the
         # other end of the line, so the reply should land the instant the
         # AI returns. Texts get the artificial "sim is thinking" delay so
@@ -4781,7 +4785,7 @@ def send_text(contact, player_message, callback=None, output=None,
             recipient_id=main_sim_id,
         )
         history_block = f"\n\n{sim_history}" if sim_history else ""
-    mutuals = _get_mutual_contacts(contact)
+    mutuals = _get_mutual_contacts(contact, recipient=main_si)
     mutual_block = _format_mutual_block(mutuals, casual=False)
 
     # Describe the PLAYER (main_si) -- the person the contact is texting
@@ -5362,12 +5366,13 @@ def _dropoff_enabled():
 
 # ---- Orchestration ---------------------------------------------------------
 
-def send_group_text(participant_contacts, player_message, callback=None, output=None):
+def send_group_text(participant_contacts, player_message, callback=None, output=None, sender_si=None):
     """Player initiates a group text with N recipients (2..cap).
 
     participant_contacts: list of contact dicts (already resolved by the
       picker).
     player_message: the opening text.
+    sender_si: who's texting, when it isn't simply the active sim.
 
     Flow: create persisted group -> record player's opening turn ->
     generate briefing (main model) -> kick off round 1 of participant
@@ -5387,7 +5392,7 @@ def send_group_text(participant_contacts, player_message, callback=None, output=
             notifications.show_error(msg, output=output)
         return
 
-    anchor_si = sim_context.get_main_sim_info()
+    anchor_si = sender_si or sim_context.get_main_sim_info()
     if not anchor_si:
         msg = "No active household sim to send from."
         if callback:
@@ -5544,7 +5549,7 @@ def _run_group_round(group_id, anchor_si=None, participant_contacts=None,
     active = []
     for idx, sid in enumerate(p_ids):
         si = _resolve_sim_info(sid)
-        if not si:
+        if not si or sid in state.get("skip", ()):
             _log_error(f"_run_group_round: participant sim_id={sid} not resolvable; skipping this round")
             continue
         name = p_names_snap[idx] if idx < len(p_names_snap) else si.first_name
@@ -5812,7 +5817,9 @@ def generate_group_reply(player_message, group_id=None, callback=None, output=No
             "round_num": 1, "in_progress": False, "queued_player_msg": None,
         })
         if state.get("in_progress"):
-            state["queued_player_msg"] = player_message
+            # Two texts during one round both go out, not just the last.
+            queued = state.get("queued_player_msg")
+            state["queued_player_msg"] = f"{queued}\n{player_message}" if queued else player_message
             return
         state["round_num"] = state.get("round_num", 1) + 1
         state["in_progress"] = True

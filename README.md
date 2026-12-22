@@ -435,6 +435,8 @@ src/
     trips.py                    trip memory: travel-group watcher, Trips.json, trip lines in prompts
     interactions.py             logs in-person interactions via Relationship.add_relationship_bit
     group_texts.py              persistent group thread storage (per save)
+    messages.py                 builds the Messages threads from the journal and group texts
+    thread_send.py              texting from a Messages thread
     contact_prefs.py            per-pair contact prefs (state + note) + relationship_events (origin, etc.)
     dating.py                   Llamadate: opt-ins, bios, candidate filtering, cold outreach, reply classifier
     save_notes.py               save-level world-context notes prepended to every prompt

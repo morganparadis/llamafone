@@ -113,6 +113,22 @@ Social media for your sims. Everyone who comments, replies, or posts is a real s
 - **Controls:** Llamafone Settings has toggles for Llamagram itself, friends'-post pop-ups, and comment / like pop-ups (off = quiet, still in the inbox). Muted contacts never post to you or comment on your posts.
 - **Durable:** pending comments are saved to `Feed.json` (per save, hand-editable) and delivered quietly after a quit, with one "while you were away" notification.
 
+## Photos
+
+Text a photo your sim took, or post it on Llamagram. The AI looks at the actual picture, so replies and comments are about what's really in it.
+
+- **After you take a photo**, a pop-up offers **Text it**, **Post it**, or **Not now**. "Not now" leaves the photo in your sim's inventory. If you took several, pick one first.
+- **Phone → Llamafone → Photos** lists the photos in your sim's inventory, so you can send or post an older one any time.
+- **Text it** sends the photo to one sim, with a message or without. Group texts can't carry photos yet, and other sims don't send you photos.
+- **Post it** shares the photo with Friends or Public, with a caption or without.
+- **Sims recognize only people they've met.** Anyone else is a stranger to them, described but not named, unless you name them in your message.
+- **A photo can break news.** Text a friend a picture of your sim's new baby and that friend now knows about the baby.
+- **Your AI model has to be able to see images.** Claude, GPT, and Gemini models can; many local models can't. If yours can't, the photo isn't sent and a message tells you why. LM Studio hasn't been tested with photos yet.
+- **If a photo can't be read yet**, Llamafone asks you to save your game first, then send it from the Photos tile.
+- **What gets sent:** the photo goes to the AI provider you chose, along with the usual message details. It's the photo your sim took in the game, never a screenshot of your screen.
+
+Photos you send or post are also kept in the save's Llamafone folder (`Photos/`), with notes on who's in them (`Photos.json`).
+
 ## Trip memory (v3.8.2)
 
 When your household goes on a vacation or getaway, Llamafone records where, when, and who came along (it reads the game's own travel group; guests staying over at your house don't count).
@@ -245,6 +261,7 @@ Llamafone has its own home-screen tile on the phone — no more digging through 
 |---|---|
 | **Call Someone** | Sim picker → recipient → topic input → Llamafone crafts and delivers the call |
 | **Send Text** | Same flow, but for texts. **Picker allows multi-select — 2 to 4 sims starts a group text.** |
+| **Photos** | The photos in this sim's inventory, to text or post (see Photos above) |
 | **Llamadate** | Opt-in dating layer (see below). Set your bio, browse profiles, send intros. |
 | **Llamagram Post** | Write a post as this sim, to Friends or Public (see Llamagram above) |
 | **Llamagram Notifications** | This sim's inbox: comments, replies, friends' posts, followers, latest post stats |
@@ -349,13 +366,14 @@ Two paths to change settings:
 | `group_text_enabled` | `true` | ✅ | Master toggle for group texts (multi-select in Send Text) |
 | `group_text_max_participants` | `4` | ✅ | Max group size (2-8) |
 | `group_text_dropoff_enabled` | `true` | ✅ | Gentle "someone got busy" drop-off after round 1 |
+| `photo_popup` | `true` | ✅ | After you take a photo, offer to text it or post it (off = use Phone → Llamafone → Photos) |
 | `birth_announcements` | `true` | ❌ | Texts from new parents when someone close has a baby |
 | `social_enabled` | `true` | ✅ | Llamagram on / off |
 | `social_post_popups` | `true` | ✅ | Friends' new posts pop up (off = inbox only) |
 | `social_comment_popups` | `true` | ✅ | Comment / like / follower pop-ups on your posts (off = inbox only) |
 | `social_npc_post_weight` | `25` | ❌ | How often friends post, relative to call:50 / text:50. 0 = never |
 
-Per-save data (journal, milestones, group threads, contact preferences, past events, interactions, Llamagram feed, trips) lives in `Documents/Electronic Arts/The Sims 4/saves/Llamafone/Slot_NNNNNNNN/`. Multiple saves get their own folders — no cross-contamination.
+Per-save data (journal, milestones, group threads, contact preferences, past events, interactions, Llamagram feed, photos, trips) lives in `Documents/Electronic Arts/The Sims 4/saves/Llamafone/Slot_NNNNNNNN/`. Multiple saves get their own folders — no cross-contamination.
 
 ---
 
@@ -375,6 +393,8 @@ You pay your AI provider directly for what the mod uses — no subscription to t
 A typical session of ~30 calls costs a few cents on Claude Haiku 5.5 and under a dime on gpt-4o-mini. Heavy sessions on premium models (Sonnet / Opus) can run **$0.50 – $1.50**. Gemini's free tier covers most casual play. Ollama is fully free if you have the hardware.
 
 **Llamagram adds a little:** each of your posts is one larger call (it writes all the comments at once), each reply to a comment is one more, and with auto-events on, friends' posts are about one in five auto-events at the default weight.
+
+**A photo adds a little** to the one call it's sent with. After that, later messages use a one-line description of it instead of the picture.
 
 **To minimize cost** on Claude/OpenAI, keep `model` on the cheap tier (Haiku / gpt-4o-mini). Quality dips slightly for long-form stories but stays strong for calls, texts, dialogue, and short narratives — and cost drops ~20×.
 
@@ -432,6 +452,7 @@ src/
     milestones.py               detects & dedups life events (job, marriage, birth, ...), pregnancy visibility, news-spread gating
     births.py                   birth announcements: complete_pregnancy hook, snapshot watcher, household-switch sweep
     social.py                   Llamagram: posts, comment passes, followers / fame, inbox, Feed.json
+    photos.py                   photos in texts and posts: photo hook, reading the picture, who's in it, Photos.json
     trips.py                    trip memory: travel-group watcher, Trips.json, trip lines in prompts
     interactions.py             logs in-person interactions via Relationship.add_relationship_bit
     group_texts.py              persistent group thread storage (per save)
@@ -450,6 +471,7 @@ package_src/                    XML tunings packed into Llamafone.package
   phoneCategory_Llamafone.xml   PieMenuCategory for the standalone Llamafone tile
   Llamafone_Call.xml            SuperInteraction for Llamafone > Call Someone
   Llamafone_Text.xml            SuperInteraction for Llamafone > Send Text
+  Llamafone_Photos.xml          SuperInteraction for Llamafone > Photos
   Llamafone_Dating.xml          SuperInteraction for Llamafone > Llamadate
   Llamafone_Settings.xml        SuperInteraction for Llamafone > Settings
   Llamafone_Post.xml            SuperInteraction for Llamafone > Llamagram Post

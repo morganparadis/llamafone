@@ -122,6 +122,45 @@ def _log_prompt(system, messages, model, provider):
         pass
 
 
+def _record(system, messages, model, provider, max_tokens, reply, error, seconds):
+    """Development only: keep every prompt and its reply, for
+    tools/dev/replay.py. Does nothing unless the developer has made the
+    folder Documents/Llamafone_Recordings (players never have it). The API
+    key is never written. Each file names the set of prompt templates that
+    was loaded, so a replay can tell which wording produced it."""
+    try:
+        folder = os.path.join(os.path.expanduser("~"), "Documents", "Llamafone_Recordings")
+        if not os.path.isdir(folder):
+            return
+        import hashlib
+        stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S_%f")
+        templates = {f"{name}.{k}": v for name, mod in list(sys.modules.items()) if name.startswith("llamafone.")
+                     for k, v in list(vars(mod).items()) if k.endswith("_SYSTEM") and isinstance(v, str)}
+        blob = json.dumps(templates, sort_keys=True, ensure_ascii=False)
+        tname = f"templates_{hashlib.sha1(blob.encode('utf-8')).hexdigest()[:10]}.json"
+        if not os.path.exists(os.path.join(folder, tname)):
+            with open(os.path.join(folder, tname), "w", encoding="utf-8") as f:
+                f.write(blob)
+        kept = []
+        for m in messages:
+            m = dict(m)
+            names = []
+            for n, img in enumerate(m.pop("images", None) or ()):
+                names.append(f"{stamp}_{n}.jpg")
+                with open(os.path.join(folder, names[-1]), "wb") as f:
+                    f.write(img)
+            if names:
+                m["image_files"] = names
+            kept.append(m)
+        from . import MOD_VERSION
+        with open(os.path.join(folder, f"{stamp}.json"), "w", encoding="utf-8") as f:
+            json.dump({"recorded": stamp, "version": MOD_VERSION, "templates": tname, "provider": provider,
+                       "model": model, "max_tokens": max_tokens, "system": system, "messages": kept,
+                       "reply": reply, "error": error, "seconds": round(seconds, 1)}, f, indent=1, ensure_ascii=False)
+    except Exception:
+        pass
+
+
 def _log_failure(provider, model, error, elapsed):
     """One line in Llamafone_Log.txt per failed request, so a bug report
     that includes the log already says what failed and how long it took
@@ -927,6 +966,7 @@ def call_ai_async(messages, system=None, use_fast_model=False, callback=None, ma
         if not err and not (text or "").strip():
             err = ("The AI sent back an empty reply. Try again, raise Max tokens "
                    "(Llamafone > Settings > AI settings), or try a different model.")
+        _record(effective_system, messages, model, provider, max_tokens, text, err, time.time() - started)
         if err:
             _log_failure(provider, model, err, time.time() - started)
             err = _explain_no_vision(err, messages, model)

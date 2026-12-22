@@ -157,11 +157,10 @@ class Relationships:
 
     def get_all_bits(self, tid): return [_named(b) for b in self.data.get(str(tid), {}).get("bits", ())]
 
-    def find_relationship(self, tid):
-        d = self.data.get(str(tid))
-        if d is None:
-            return None
-        return types.SimpleNamespace(_relationship_tracks=[_named(n, get_value=lambda s, v=v: v)() for n, v in d.get("tracks", ())])
+    # Only what the game's own RelationshipTracker has: no find_relationship,
+    # no relationships / _relationships dict.
+    def relationship_tracks_gen(self, tid, track_type=None):
+        return iter([_named(n, get_value=lambda s, v=v: v)() for n, v in self.data.get(str(tid), {}).get("tracks", ())])
 
     def get_relationship_score(self, tid, track=None): return self.data.get(str(tid), {}).get("score") or 0
 

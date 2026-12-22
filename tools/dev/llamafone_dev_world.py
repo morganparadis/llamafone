@@ -125,15 +125,12 @@ class Capture:
         if rt is None:
             return None
         for tid in g("relationship targets", lambda: list(rt.target_sim_gen()), []):
-            rel = g("find_relationship", lambda: rt.find_relationship(tid)) if hasattr(rt, "find_relationship") else None
-
-            def tracks():
-                t = getattr(rel, "_relationship_tracks", None) or getattr(rel, "relationship_tracks", None) or getattr(rel, "tracks", None)
-                return [[type(x).__name__, x.get_value()] for x in list(t.values() if hasattr(t, "values") else t or ())]
             out[str(tid)] = {
                 "bits": g("bits", lambda: [ctx._get_trait_name(b) for b in list(rt.get_all_bits(tid) or ())], []),
-                "tracks": g("tracks", tracks, []) if rel is not None else [],
-                "score": g("score", lambda: rt.get_relationship_score(tid)) if hasattr(rt, "get_relationship_score") else None}
+                # The game's RelationshipTracker has no find_relationship
+                # (checked in relationship_tracker.pyc); this is its own way in.
+                "tracks": g("tracks", lambda: [[type(t).__name__, t.get_value()] for t in list(rt.relationship_tracks_gen(tid))], []),
+                "score": g("score", lambda: rt.get_relationship_score(tid))}
         return out
 
     def world(self):

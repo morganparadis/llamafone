@@ -85,6 +85,9 @@ chk("the mod answers the same questions the same way", (g.world.update(answers=a
 g.world["answers"] = json.loads(json.dumps(again["answers"])); g.world["answers"]["season"] = "Summer"
 chk("a wrong answer is noticed", g.differences() == ["season: game 'Summer', here 'Winter'"], g.differences())
 
+ada.relationship_tracker.add_relationship_score(5, 7, types.SimpleNamespace(__name__="LTR_Friendship_Main"))
+chk("the mod's own changes to a relationship count, both ways", [g.sims[a].relationship_tracker.get_relationship_score(b) for a, b in ((1, 5), (5, 1))] == [47, 47])
+
 # --- 2. It can't touch real files ---
 for label, fn in (("write", lambda: open(decoy, "a")), ("delete", lambda: os.remove(decoy)), ("replace", lambda: os.replace(g.mods + "/llamafone.cfg", decoy)),
                   ("copy over", lambda: shutil.copy(g.mods + "/llamafone.cfg", decoy)), ("run a program", lambda: __import__("subprocess").run(["cmd"]))):

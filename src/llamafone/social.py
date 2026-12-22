@@ -198,7 +198,27 @@ def get_post(post_id):
     return None
 
 
-def _add_post(author_si, text, audience, is_player, viewer_id=None):
+def _shown(post):
+    """A post's text the way people and prompts see it: a photo post adds
+    the AI's one-line description of the picture."""
+    text, photo = post.get("text") or "", post.get("photo")
+    if not photo:
+        return text
+    desc = photo.get("desc")
+    return (text + " " if text else "") + f"[photo{': ' + desc if desc else ''}]"
+
+
+def _set_photo_desc(post_id, desc):
+    with _lock:
+        data = _load()
+        for p in (data or {}).get("posts") or ():
+            if p.get("id") == post_id and p.get("photo"):
+                p["photo"]["desc"] = desc
+                _save(data)
+                return
+
+
+def _add_post(author_si, text, audience, is_player, viewer_id=None, photo=None):
     with _lock:
         data = _load()
         if data is None:
@@ -215,6 +235,8 @@ def _add_post(author_si, text, audience, is_player, viewer_id=None):
             "viewer_id": str(viewer_id) if viewer_id is not None else None,
             "comments": [],
         }
+        if photo:
+            post["photo"] = {"tex": photo, "desc": None}
         data["posts"].append(post)
         _save(data)
         return post
@@ -687,7 +709,7 @@ def _journal_comment(from_si, to_si, post, text, verb="commented on"):
         whose = "their own" if str(post.get("author_id")) == str(from_si.sim_id) else f"{post.get('author_name')}'s"
         journal.add_entry(
             "post_comment",
-            f"{_name(from_si)} {verb} {whose} post (\"{_snippet(post.get('text'), 80)}\"):\n{text}",
+            f"{_name(from_si)} {verb} {whose} post (\"{_snippet(_shown(post), 80)}\"):\n{text}",
             sim_name=_name(contact_si), recipient_name=_first(household_si),
             sim_id=str(contact_si.sim_id), recipient_id=str(household_si.sim_id),
         )
@@ -1391,22 +1413,23 @@ the comments (sims use "name", fans use "handle"):
 If nobody comments, output just the verdict element."""
 
 
-def player_post(poster_si, text, audience="friends", output=None):
-    """Publish the player's post and schedule the comment pass."""
+def player_post(poster_si, text, audience="friends", output=None, photo=None):
+    """Publish the player's post and schedule the comment pass. `photo` is
+    a photos.py texture id; its text (the caption) may be empty."""
     from . import notifications
     text = _clip(text, _MAX_POST_CHARS)
-    if not text:
+    if not text and not photo:
         return None
     if not enabled():
         notifications.show("Llamafone", "Llamagram is turned off (social_enabled in llamafone.cfg).", output=output)
         return None
     audience = "public" if str(audience).lower().startswith("pub") else "friends"
-    post = _add_post(poster_si, text, audience, is_player=True)
+    post = _add_post(poster_si, text, audience, is_player=True, photo=photo)
     if post is None:
         notifications.show("Llamafone", "Llamafone is off for this save, so the post wasn't saved. "
                                         "Save the game once to turn it on.", output=output)
         return None
-    _log(f"player post {post['id']} by {post['author_name']} ({audience}): {_snippet(text)}")
+    _log(f"player post {post['id']} by {post['author_name']} ({audience}): {_snippet(_shown(post))}")
     notifications.show(
         "Llamagram",
         (f"Posted to your {_fmt(followers_of(poster_si))} followers. " if audience == "public"
@@ -1482,6 +1505,17 @@ def _generate_comments(post_id, attempt=0):
             _settle_reception(post_id, poster_si, [])
             return
         by_name = {_name(si).lower(): (si, stranger) for si, _rel, stranger in cands}
+        picture = None
+        if post.get("photo"):
+            from . import photos
+            picture = photos.image(post["photo"].get("tex"))
+            if picture is None:
+                # Comments on a picture nobody saw would be made up.
+                _log(f"comment pass for {post_id}: the photo can't be read; no comments")
+                _project(post_id, poster_si, [], "flat")
+                _mark_pass_done(post_id)
+                _settle_reception(post_id, poster_si, [])
+                return
         lines = [
             f"POSTER: {_name(poster_si)} ({_sim_brief(poster_si, with_kids=True)})",
             f"POSTER'S FOLLOWERS: {_fmt(followers_of(poster_si))}"
@@ -1501,7 +1535,11 @@ def _generate_comments(post_id, attempt=0):
         cap = 12 if n_followers >= _FAN_ACCOUNT_MIN else 10
         n_fans = _fan_comment_count(n_followers, post.get("audience"))
         fan_line = f" Also write exactly {n_fans} fan comments from made-up usernames." if n_fans else ""
-        lines += ["", f"(At most {cap} comments from the candidates.{fan_line})", "POST:", post.get("text", ""), "", "CANDIDATES:"]
+        lines += ["", f"(At most {cap} comments from the candidates.{fan_line})", "POST:",
+                  post.get("text", "") or "(just the photo, no caption)", "", "CANDIDATES:"]
+        if picture is not None:
+            at = lines.index("CANDIDATES:")
+            lines[at:at] = [photos.facts_for_crowd(post["photo"]["tex"], poster_si, [c[0] for c in cands]), ""]
         for si, rel, stranger in cands:
             lines.append(f"- {_name(si)} -- {rel}; {_sim_brief(si)}")
             if not stranger:
@@ -1509,6 +1547,10 @@ def _generate_comments(post_id, attempt=0):
                     lines.append(f"    recent between them: {h}")
         prompt = "\n".join(lines)
         system = _COMMENTS_SYSTEM.format(language=_language())
+        if picture is not None:
+            system += ('\n\nTHIS POST HAS A PHOTO: also put "photo" in the verdict element: one neutral sentence, '
+                       'under 25 words, saying what the picture shows, naming only the poster. For example '
+                       '{"verdict": "good", "why": "few words", "photo": "what it shows"}')
 
         def _on_result(text, err):
             if err or not text:
@@ -1531,6 +1573,12 @@ def _generate_comments(post_id, attempt=0):
                 return
             picked, seen = [], set()
             verdict, ai_breakout = None, None
+            if picture is not None:
+                desc = next((d for d in (photos.clean_desc(i.get("photo")) for i in items
+                                         if isinstance(i, dict) and i.get("photo")) if d), None)
+                if desc:
+                    _set_photo_desc(post_id, desc)
+                    photos.set_desc(post["photo"]["tex"], desc)
             for it in items:
                 if isinstance(it, dict) and it.get("verdict"):
                     v = str(it.get("verdict")).strip().lower()
@@ -1568,6 +1616,10 @@ def _generate_comments(post_id, attempt=0):
                 mood = str(it.get("mood") or "none").strip().lower()
                 picked.append((by_name[nm][0], body, mood if mood in _VALID_MOODS else None))
             _log(f"comment pass for {post_id}: {len(picked)} of {len(cands)} candidates commented")
+            if picture is not None:
+                for si, _body, _mood in picked:
+                    if not _is_fan(si) and not by_name[_name(si).lower()][1]:
+                        photos.note_seen(post["photo"]["tex"], poster_si, si)
             _project(post_id, poster_si, picked, verdict, ai_breakout)
             if picked:
                 _schedule_batches(post_id, poster_si, picked)   # marks pass_done with the pending save
@@ -1576,7 +1628,10 @@ def _generate_comments(post_id, attempt=0):
                 _settle_reception(post_id, poster_si, [])
 
         from . import api_client
-        api_client.call_ai_async([{"role": "user", "content": prompt}], system=system,
+        message = {"role": "user", "content": prompt}
+        if picture is not None:
+            message["images"] = [picture]
+        api_client.call_ai_async([message], system=system,
                                  use_fast_model=True, callback=_on_result, max_tokens=1500)
     except Exception as e:
         _log(f"comment pass for {post_id} raised: {type(e).__name__}: {e}")
@@ -2074,7 +2129,7 @@ def generate_npc_post(callback=None, author_si=None, viewer_si=None, output=None
         recent = _recent_posts_by(author_si.sim_id)
         if recent:
             blocks.append("Their recent posts (pick a different topic):\n" +
-                          "\n".join(f"- {_snippet(p.get('text'), 120)}" for p in recent))
+                          "\n".join(f"- {_snippet(_shown(p), 120)}" for p in recent))
         blocks.append(f"Write {_first(author_si)}'s post.")
         system = _NPC_POST_SYSTEM.format(name=name, language=_language())
 
@@ -2173,7 +2228,7 @@ def respond_in_thread(post_id, target_si, player_si, player_text):
         life = _poster_life_block(author_si)
         if life:
             blocks.append(f"{_first(author_si)}'s recent life (facts):\n{life}")
-    blocks.append(f"THE POST {who}:\n{post.get('text')}")
+    blocks.append(f"THE POST {who}:\n{_shown(post)}")
     thread = _thread_lines(get_post(post_id) or post)
     if thread:
         blocks.append("COMMENTS SO FAR (oldest first):\n" + "\n".join(thread))
@@ -2267,10 +2322,10 @@ def _ok_cancel(anchor_si, title, text, ok, cancel, icon_si=None, on_ok=None, on_
         return False
 
 
-def _text_input(anchor_si, title, ok, icon_si, on_submit):
+def _text_input(anchor_si, title, ok, icon_si, on_submit, text="", initial="", on_cancel=None, allow_empty=False):
     try:
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
-        lt, lx, lo, lc = _raw(title), _raw(""), _raw(ok), _raw("Cancel")
+        lt, lx, lo, lc = _raw(title), _raw(text), _raw(ok), _raw("Cancel")
 
         class _Dialog(UiDialogTextInputOkCancel):
             def on_text_input(self, text_input_name='', text_input=''):
@@ -2282,6 +2337,8 @@ def _text_input(anchor_si, title, ok, icon_si, on_submit):
                 ti = msg.text_input.add()
                 ti.text_input_name = _INPUT_NAME
                 ti.height = 100
+                if initial:
+                    ti.initial_value = _raw(initial)
                 return msg
 
         dialog = _Dialog.TunableFactory().default(
@@ -2291,11 +2348,11 @@ def _text_input(anchor_si, title, ok, icon_si, on_submit):
 
         def _on_response(d):
             try:
-                if not d.accepted:
-                    return
-                msg = (d.text_input_responses or {}).get(_INPUT_NAME, "").strip()
-                if msg:
+                msg = (d.text_input_responses or {}).get(_INPUT_NAME, "").strip() if d.accepted else ""
+                if d.accepted and (msg or allow_empty):
                     on_submit(msg)
+                elif on_cancel:
+                    on_cancel()
             except Exception as e:
                 _log(f"text input response raised: {type(e).__name__}: {e}")
 
@@ -2307,8 +2364,9 @@ def _text_input(anchor_si, title, ok, icon_si, on_submit):
         return False
 
 
-def _picker(anchor_si, title, text, rows, on_pick, ok="Open", cancel="Close"):
-    """rows: [(name, description)]; on_pick(index)."""
+def _picker(anchor_si, title, text, rows, on_pick, ok="Open", cancel="Close", on_cancel=None):
+    """rows: [(name, description)] or [(name, description, IconInfoData)];
+    on_pick(index)."""
     try:
         from ui.ui_dialog_picker import UiItemPicker, BasePickerRow
         lt, lx, lo, lc = _raw(title), _raw(text), _raw(ok), _raw(cancel)
@@ -2321,16 +2379,19 @@ def _picker(anchor_si, title, text, rows, on_pick, ok="Open", cancel="Close"):
                 setattr(dialog, attr, 1)
             except Exception:
                 pass
-        for idx, (name, desc) in enumerate(rows):
-            dialog.add_row(BasePickerRow(option_id=idx, name=_raw(name),
-                                         row_description=_raw(desc), is_enable=True))
+        for idx, row in enumerate(rows):
+            extra = {"icon_info": row[2]} if len(row) > 2 and row[2] is not None else {}
+            dialog.add_row(BasePickerRow(option_id=idx, name=_raw(row[0]),
+                                         row_description=_raw(row[1]), is_enable=True, **extra))
 
         def _on_response(d):
             try:
-                if not d.accepted:
+                picked = list(getattr(d, "picked_results", None) or ()) if d.accepted else []
+                if not picked:
+                    if on_cancel:
+                        on_cancel()
                     return
-                picked = list(getattr(d, "picked_results", None) or ())
-                if picked and picked[0] is not None and 0 <= picked[0] < len(rows):
+                if picked[0] is not None and 0 <= picked[0] < len(rows):
                     on_pick(picked[0])
             except Exception as e:
                 _log(f"picker response raised: {type(e).__name__}: {e}")
@@ -2370,7 +2431,7 @@ def show_post_dialog(viewer_si, post_id):
     author_si = _resolve(post.get("author_id")) if post else None
     if post is None or author_si is None:
         return False
-    body = post.get("text", "")
+    body = _shown(post)
     thread = _thread_lines(post, limit=4)
     if thread:
         body += "\n\n" + "\n".join(thread)
@@ -2390,7 +2451,7 @@ def _inbox_row(item, post, comment):
     hh_si = _resolve(item.get("household_id"))
     whose = f"{_first(hh_si)}'s" if hh_si is not None else "your"
     if kind == "npc_post":
-        return (f"{post.get('author_name')} posted (on {whose} feed)", _snippet(post.get("text")))
+        return (f"{post.get('author_name')} posted (on {whose} feed)", _snippet(_shown(post)))
     who = comment.get("from_name") if comment else "Someone"
     if kind == "reply":
         return (f"{who} replied to {whose} comment", _snippet(comment.get("text") if comment else ""))
@@ -2433,7 +2494,7 @@ def open_inbox(anchor_si):
         return
     rows = []
     if latest is not None:
-        rows.append((f"{_first(anchor_si)}'s latest post: {_stats_line(latest)}", _snippet(latest.get("text"))))
+        rows.append((f"{_first(anchor_si)}'s latest post: {_stats_line(latest)}", _snippet(_shown(latest))))
     for item, post, comment in entries:
         name, desc = _inbox_row(item, post, comment)
         rows.append((("New: " if not item.get("read") else "") + name, desc))
@@ -2465,7 +2526,7 @@ def _open_own_post(anchor_si, post_id):
     if post is None:
         return
     r = post.get("reception") or {}
-    body = '"' + _snippet(post.get("text"), 240) + '"\n\n' + _stats_line(post)
+    body = '"' + _snippet(_shown(post), 240) + '"\n\n' + _stats_line(post)
     if r.get("follower_delta"):
         d = int(r["follower_delta"])
         body += f", {'+' if d > 0 else '-'}{_fmt(abs(d))} followers"
@@ -2491,7 +2552,7 @@ def _open_item(anchor_si, item, post, comment):
     target_si = _resolve(comment.get("from_id")) if comment else None
     hf = _first(household_si)
     head = f"{hf}'s post" if post.get("author_id") == str(household_si.sim_id) else f"{post.get('author_name')}'s post"
-    body = f"{head}: \"{_snippet(post.get('text'), 200)}\""
+    body = f"{head}: \"{_snippet(_shown(post), 200)}\""
     if post.get("is_player"):
         body += f"\n{_stats_line(post)}"
     body += "\n\n" + "\n".join(_thread_lines(post, limit=8))
@@ -2562,7 +2623,7 @@ def format_for_prompt(contact_si, recipient_si):
         who = cn if p.get("author_id") == cid else rn
         aud = "publicly" if p.get("audience") == "public" else "to friends"
         stats = f" ({_stats_line(p)})" if p.get("reception") else ""
-        lines.append(f"  - [{when}] {who} posted {aud}: \"{_snippet(p.get('text'), 160)}\"{stats}")
+        lines.append(f"  - [{when}] {who} posted {aud}: \"{_snippet(_shown(p), 160)}\"{stats}")
         between = [c for c in (p.get("comments") or []) if c.get("from_id") in (cid, rid)]
         for c in between[-3:]:
             speaker = cn if c.get("from_id") == cid else rn
@@ -2589,6 +2650,6 @@ def debug_summary(limit=8):
                    f"({'+' if gained >= 0 else ''}{_fmt(gained)} over the last {len(hist)} post(s)), "
                    f"{len(prof.get('fans') or [])} named fan(s)")
     for p in data["posts"][-limit:]:
-        out.append(f"  [{p.get('audience')}] {p.get('author_name')}: {_snippet(p.get('text'), 70)} "
+        out.append(f"  [{p.get('audience')}] {p.get('author_name')}: {_snippet(_shown(p), 70)} "
                    f"({_stats_line(p)})")
     return out

@@ -224,6 +224,26 @@ social_npc_post_weight = 25
 ;   social_comment_popups: comments, likes, and follower updates on YOUR posts
 social_post_popups = true
 social_comment_popups = true
+
+
+; ── Core memories (v3.10) ────────────────────────────────────────────────
+; The big moments between two sims never fade: weddings, births, breakups,
+; deaths, trips together, and life-changing conversations. They stay in
+; every call and text between the sims who were there. View, edit, pin,
+; remove, or write your own in Llamafone > Settings > Manage contacts.
+core_memories_enabled = true
+
+; A small notification when a new core memory is made.
+core_memory_popups = true
+
+
+; ── Photos (v3.10) ───────────────────────────────────────────────────────
+; Text a photo your sim took, or post it on Llamagram: the AI looks at the
+; picture. Needs a model that can see images (Claude, GPT, and Gemini
+; models can; many local ones can't).
+; After you take a photo, offer to text or post it. Off = use
+; Llamafone > Photos instead.
+photo_popup = true
 """
 
 
@@ -800,6 +820,24 @@ def get_message_relationship_max_delta():
         5,
     )
     return max(0, val)
+
+
+def get_core_memories_enabled():
+    """Permanent memories shared by the sims who were part of a big moment
+    (core_memories.py). Off = none are made and none reach the AI; saved
+    ones are kept."""
+    return _bool_setting_with_config_fallback("core_memories_enabled", "core_memories_enabled", True)
+
+
+def get_core_memory_popups():
+    """Notification when a new core memory is made."""
+    return _bool_setting_with_config_fallback("core_memory_popups", "core_memory_popups", True)
+
+
+def get_photo_popup():
+    """Offer to text or post a photo right after it's taken (photos.py).
+    Off = only from Llamafone > Photos."""
+    return _bool_setting_with_config_fallback("photo_popup", "photo_popup", True)
 
 
 def get_social_enabled():

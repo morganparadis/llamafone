@@ -1,0 +1,722 @@
+"""
+Photos: text a photo your sim took, or post it on Llamagram, and the AI
+looks at the actual picture.
+
+  1. The game calls Photography.create_photo_from_photo_data once per photo
+     kept when photo mode closes. We note who's in it (the game knows) and
+     offer Text it / Post it / Not now. "Not now" leaves the photo in the
+     sim's inventory; Llamafone > Photos lists those for later.
+  2. The picture: a photo is stored as a plain JPEG resource, type
+     0xE88DB35F, whose instance id is the photo's canvas texture id. We ask
+     the game's resource loader first, then look in this save's file on disk
+     (the game writes the picture there when it saves). If neither has it,
+     the player is asked to save first; nothing is sent.
+  3. The JPEG goes to the AI with the message (api_client "images"), plus
+     facts about who's in it, from the viewer's side: sims the viewer has
+     never met are described, never named.
+  4. The AI adds one line describing the photo. That line is what later
+     prompts and the message history show; the picture is sent once.
+
+If the model can't see images, nothing is sent and the player is told why.
+
+Per save: Photos.json {"v":1, "photos": {texture_hex: {"by", "subjects":
+{sim_id: {"name","age"}}, "ticks", "selfie", "desc"}}} and Photos/<hex>.jpg
+for photos that were sent or posted. Nothing is pruned.
+"""
+import base64
+import datetime
+import json
+import os
+import re
+import struct
+import threading
+import time
+import zlib
+
+from . import config
+from . import save_id as _save_id
+
+_FILENAME = "Photos.json"
+_IMG_TYPE, _IMG_GROUP = 0xE88DB35F, 0x00800000
+_PROMPT_DELAY = 1.5        # the game hands photos over one by one
+_LIST_MAX = 30
+_MAX_DESC = 220
+
+_lock = threading.RLock()
+_hook_installed = False
+_new = {}                  # photographer id -> [texture ids] not offered yet
+_taken_at = {}             # texture id -> clock time, this session (file check only)
+
+_PHOTO_RE = re.compile(r"^[\s*_>\-]*PHOTO\s*:\s*(.*)$", re.IGNORECASE)
+_AGE_WORDS = {"BABY": "newborn baby", "INFANT": "baby", "TODDLER": "toddler", "CHILD": "child", "TEEN": "teen",
+              "YOUNGADULT": "young adult", "ADULT": "adult", "ELDER": "elderly"}
+
+
+def _log(msg):
+    try:
+        path = os.path.join(os.path.expanduser("~"), "Documents", "Llamafone_Log.txt")
+        ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"[{ts}] [photos] {msg}\n")
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Storage
+# ---------------------------------------------------------------------------
+
+def _load():
+    """The save's photo notes; None when there's no save or the file can't
+    be read (never overwrite a file we couldn't read)."""
+    p = _save_id.data_path(_FILENAME)
+    if not p:
+        return None
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and isinstance(data.get("photos"), dict):
+            return data
+        _log("load failed (unexpected contents); not overwriting")
+        return None
+    except FileNotFoundError:
+        return {"v": 1, "photos": {}}
+    except Exception as e:
+        _log(f"load failed ({type(e).__name__}: {e}); not overwriting")
+        return None
+
+
+def _save(data):
+    p = _save_id.data_path(_FILENAME)
+    if not p:
+        return False
+    try:
+        tmp = p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, p)
+        return True
+    except Exception as e:
+        _log(f"save failed: {type(e).__name__}: {e}")
+        return False
+
+
+def _hex(tex):
+    return tex if isinstance(tex, str) else f"{int(tex):016x}"
+
+
+def get(tex):
+    """What we noted about this photo, or None (taken before Llamafone)."""
+    return ((_load() or {}).get("photos") or {}).get(_hex(tex))
+
+
+def set_desc(tex, desc):
+    if not desc:
+        return
+    with _lock:
+        data = _load()
+        if data is None:
+            return
+        data["photos"].setdefault(_hex(tex), {})["desc"] = desc
+        _save(data)
+
+
+# ---------------------------------------------------------------------------
+# The picture itself
+# ---------------------------------------------------------------------------
+
+def _is_jpeg(b):
+    return bool(b) and b[:3] == b"\xff\xd8\xff"
+
+
+def _from_game(tex):
+    try:
+        import sims4.resources as r
+        data = bytes(r.ResourceLoader(r.Key(_IMG_TYPE, int(_hex(tex), 16), _IMG_GROUP)).load_raw(silent_fail=True) or b"")
+        return data if _is_jpeg(data) else None
+    except Exception as e:
+        _log(f"game loader: {type(e).__name__}: {e}")
+        return None
+
+
+def _from_package(path, tex):
+    """One JPEG out of a .save file (a DBPF package) by its exact id."""
+    want = int(_hex(tex), 16)
+    with open(path, "rb") as f:
+        head = f.read(96)
+        if head[:4] != b"DBPF":
+            return None
+        count = struct.unpack_from("<I", head, 36)[0]
+        pos = struct.unpack_from("<Q", head, 64)[0] or struct.unpack_from("<I", head, 40)[0]
+        f.seek(pos)
+        flags = struct.unpack("<I", f.read(4))[0]
+        const = [struct.unpack("<I", f.read(4))[0] if flags >> k & 1 else None for k in range(3)]
+        for _ in range(count):
+            v = [c if c is not None else struct.unpack("<I", f.read(4))[0] for c in const]
+            low, offset, size, _mem = struct.unpack("<IIII", f.read(16))
+            packed = struct.unpack("<HH", f.read(4))[0] if size >> 31 else 0
+            if v[0] == _IMG_TYPE and (v[2] << 32 | low) == want:
+                f.seek(offset)
+                data = f.read(size & 0x7FFFFFFF)
+                if packed == 0x5A42:
+                    data = zlib.decompress(data)
+                return data if _is_jpeg(data) else None
+    return None
+
+
+def _from_save_file(tex):
+    """This save's own file; also any save written since the photo was taken
+    (a Save As or autosave)."""
+    try:
+        folder, mine = _save_id._saves_folder(), f"{_save_id.get_current_save_id()}.save".lower()
+        since = _taken_at.get(_hex(tex))
+        paths = []
+        for fn in os.listdir(folder):
+            if fn.lower().endswith(".save"):
+                p = os.path.join(folder, fn)
+                t = os.path.getmtime(p)
+                if fn.lower() == mine or (since is not None and t >= since):
+                    paths.append((fn.lower() != mine, -t, p))
+        for _a, _b, p in sorted(paths)[:3]:
+            try:
+                data = _from_package(p, tex)
+            except Exception as e:
+                _log(f"reading {os.path.basename(p)}: {type(e).__name__}: {e}")
+                continue
+            if data:
+                return data
+    except Exception as e:
+        _log(f"save file lookup: {type(e).__name__}: {e}")
+    return None
+
+
+def _kept_path(tex):
+    d = _save_id.data_path("Photos")
+    return os.path.join(d, _hex(tex) + ".jpg") if d else None
+
+
+def image(tex):
+    """The photo's JPEG bytes, or None if it can't be read yet."""
+    p = _kept_path(tex)
+    if p and os.path.exists(p):
+        try:
+            with open(p, "rb") as f:
+                data = f.read()
+            if _is_jpeg(data):
+                return data
+        except Exception:
+            pass
+    for source, fn in (("game", _from_game), ("save file", _from_save_file)):
+        data = fn(tex)
+        if data:
+            _log(f"photo {_hex(tex)}: {len(data)} bytes from the {source}")
+            return data
+    _log(f"photo {_hex(tex)}: not readable yet")
+    return None
+
+
+def keep(tex, data):
+    """Save a sent photo next to the save's other data, so a retried comment
+    pass can still show it."""
+    p = _kept_path(tex)
+    if not p or os.path.exists(p):
+        return
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p + ".tmp", "wb") as f:
+            f.write(data)
+        os.replace(p + ".tmp", p)
+    except Exception as e:
+        _log(f"keeping {_hex(tex)} failed: {type(e).__name__}: {e}")
+
+
+# ---------------------------------------------------------------------------
+# Can the chosen model see images?
+# ---------------------------------------------------------------------------
+
+_vision_cache = {}         # (provider, model) -> bool
+
+
+def no_vision_message(model):
+    return (f"{model} can't look at pictures, so the photo wasn't sent. Pick a model that can see images "
+            "(Llamafone > Settings > AI settings), then try again from Llamafone > Photos.")
+
+
+def vision_problem():
+    """None when photos can be sent, else what to tell the player. Asks the
+    provider where one says; when it can't tell, lets the request decide.
+    May wait on the network: never call it on the game's own thread."""
+    provider, model = config.get_provider(), config.get_model()
+    key = (provider, model)
+    if key not in _vision_cache:
+        try:
+            sees = _ask_vision(provider, model)
+        except Exception as e:
+            _log(f"vision check for {provider}/{model}: {type(e).__name__}: {e}")
+            sees = None
+        if sees is None:
+            return None
+        _vision_cache[key] = sees
+        _log(f"vision check: {provider}/{model} {'sees' if sees else 'cannot see'} images")
+    return None if _vision_cache[key] else no_vision_message(model)
+
+
+def _ask_vision(provider, model):
+    from . import api_client
+    if provider == "openrouter":
+        out, err, _ = api_client._curl("https://openrouter.ai/api/v1/models", {}, None, timeout=15, method="GET")
+        if err:
+            return None
+        for m in json.loads(out).get("data") or []:
+            if m.get("id") == model:
+                return "image" in ((m.get("architecture") or {}).get("input_modalities") or [])
+    elif provider == "ollama":
+        base = (config.get_ollama_endpoint() or "http://localhost:11434").rstrip("/")
+        out, err, _ = api_client._curl(f"{base}/api/show", {"content-type": "application/json"},
+                                       json.dumps({"model": model}), timeout=10)
+        caps = None if err else json.loads(out).get("capabilities")
+        return None if caps is None else "vision" in caps
+    elif provider == "lmstudio":
+        base = api_client._lmstudio_base(config.get_lmstudio_endpoint())
+        out, err, _ = api_client._curl(f"{base}/api/v0/models", {}, None, timeout=10, method="GET")
+        if err:
+            return None
+        for m in json.loads(out).get("data") or []:
+            if m.get("id") == model and m.get("type"):
+                return m["type"] == "vlm"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Who's in it
+# ---------------------------------------------------------------------------
+
+def _sim(sim_id):
+    try:
+        import services
+        return services.sim_info_manager().get(int(sim_id))
+    except Exception:
+        return None
+
+
+def _name(si):
+    return f"{getattr(si, 'first_name', '') or ''} {getattr(si, 'last_name', '') or ''}".strip()
+
+
+def _age_key(si):
+    return str(getattr(si, "age", "")).replace("Age.", "").upper().replace("_", "")
+
+
+def _looks(si, age):
+    """'young adult woman', 'toddler', 'dog': enough to tell people apart."""
+    species = str(getattr(si, "species", "") or "").replace("Species.", "").upper()
+    if species and species not in ("HUMAN", "INVALID", "1"):
+        return {"SMALLDOG": "dog", "LARGEDOG": "dog", "DOG": "dog"}.get(species, species.lower())
+    word = _AGE_WORDS.get(age, "")
+    if age in ("BABY", "INFANT", "TODDLER"):
+        return word
+    male = bool(getattr(si, "is_male", False))
+    if age in ("CHILD", "TEEN"):
+        return f"{word} {'boy' if male else 'girl'}"
+    return f"{word} {'man' if male else 'woman'}".strip()
+
+
+def _household_ids(si):
+    try:
+        return {str(m.sim_id) for m in si.household.sim_info_gen()}
+    except Exception:
+        return set()
+
+
+def knows(viewer_si, sim_id):
+    """Has this viewer met that sim? Themselves, their household, family,
+    or anyone they have a relationship or a shared history with."""
+    from . import phone, social
+    sim_id, me = str(sim_id), str(viewer_si.sim_id)
+    if sim_id == me or sim_id in _household_ids(viewer_si):
+        return True
+    try:
+        if sim_id in social._network_ids(viewer_si):
+            return True
+    except Exception:
+        pass
+    return bool(phone._have_clearly_met(sim_id, me) or phone._have_clearly_met(me, sim_id))
+
+
+def _own_child(parent_si, sim_id):
+    try:
+        from . import social
+        return str(sim_id) in {str(c) for c in social._children_ids(parent_si)}
+    except Exception:
+        return False
+
+
+def _subjects(tex):
+    """[(sim_id, name, age)] for a photo, or None when we never saw it taken."""
+    rec = get(tex)
+    if not rec or "subjects" not in rec:
+        return None
+    return [(i, _name(_sim(i)) or s.get("name") or "someone", s.get("age") or "")
+            for i, s in (rec["subjects"] or {}).items()]
+
+
+def _when(tex):
+    try:
+        from . import milestones
+        rec, now = get(tex) or {}, milestones._now_sim_ticks()
+        t = rec.get("ticks")
+        return milestones.in_game_when(t, now) if t is not None and now is not None and t <= now else None
+    except Exception:
+        return None
+
+
+def facts_for(tex, sender_si, viewer_si):
+    """Who's in the photo, as this one viewer would know them."""
+    sender, viewer = getattr(sender_si, "first_name", "?"), getattr(viewer_si, "first_name", "?")
+    subs = _subjects(tex)
+    lines = [f"ABOUT THE ATTACHED PHOTO (what {viewer} can tell):"]
+    if subs is None:
+        lines.append(f"- It's an older photo and nobody noted who's in it. {viewer} goes by what the picture shows "
+                     f"and what {sender} wrote. Don't guess names.")
+    elif not subs:
+        lines.append("- No particular sim is the subject. Go by what the picture shows.")
+    for sid, name, age in subs or ():
+        si = _sim(sid)
+        looks = _looks(si, age)
+        if sid == str(viewer_si.sim_id):
+            lines.append(f"- {viewer}, in it themselves ({looks})")
+        elif sid == str(sender_si.sim_id):
+            lines.append(f"- {name}, who sent it ({looks})")
+        elif knows(viewer_si, sid):
+            lines.append(f"- {name} ({looks}), who {viewer} knows")
+        elif _own_child(sender_si, sid):
+            lines.append(f"- a {looks} {viewer} hasn't met: {sender}'s own child. If {viewer} didn't know about "
+                         f"the child, this photo is how they find out. {viewer} doesn't know the name unless "
+                         f"{sender} says it.")
+        else:
+            lines.append(f"- a {looks} {viewer} has never met and can't name")
+    when = _when(tex)
+    if when and when not in ("just now", "a few hours ago", "earlier today"):
+        lines.append(f"- Taken {when}.")
+    lines.append(f"{viewer} really looks at the picture and reacts to what's visible: where it is, expressions, "
+                 "clothes, what people are doing. Never invent what isn't there. People in the background who "
+                 "aren't listed are strangers.")
+    return "\n".join(lines)
+
+
+def facts_for_crowd(tex, poster_si, viewers):
+    """Who's in a posted photo, and which commenters know each of them."""
+    subs = _subjects(tex)
+    lines = ["THE POST HAS A PHOTO (attached). Everyone commenting looked at it: react to what it shows, "
+             "and never invent what isn't there."]
+    if subs is None:
+        lines.append("Nobody noted who's in it. Don't guess names.")
+    for sid, name, age in subs or ():
+        looks = _looks(_sim(sid), age)
+        if sid == str(poster_si.sim_id):
+            lines.append(f"- In it: {name}, the poster ({looks})")
+            continue
+        who = [_name(v) for v in viewers if knows(v, sid)]
+        tail = f"known by {', '.join(who)}; to everyone else, just a {looks} they can't name" if who \
+            else f"none of the commenters have met them, so nobody uses the name; to them it's a {looks}"
+        child = f", {getattr(poster_si, 'first_name', '?')}'s own child" if _own_child(poster_si, sid) else ""
+        lines.append(f"- In it: {name} ({looks}{child}), {tail}")
+    return "\n".join(lines)
+
+
+def note_seen(tex, sender_si, viewer_si):
+    """A photo of the sender's own new baby is baby news: this viewer now
+    knows. Same record a birth announcement makes."""
+    try:
+        from . import milestones
+        young = milestones._young_child_ids(sender_si) or set()
+        for sid, _n, age in _subjects(tex) or ():
+            if age in ("BABY", "INFANT") and int(sid) in {int(y) for y in young if y is not None}:
+                milestones.record_told(sender_si.sim_id, sender_si.sim_id, viewer_si.sim_id, how="photo")
+                return True
+    except Exception as e:
+        _log(f"note_seen: {type(e).__name__}: {e}")
+    return False
+
+
+# ---------------------------------------------------------------------------
+# The AI's one-line description
+# ---------------------------------------------------------------------------
+
+def describe_rule(viewer):
+    return ("\n\n# The photo\nThe message comes with a real photo. Look at it. As your very last line, after any "
+            "other tag, add:\nPHOTO: <one neutral sentence, under 25 words, saying what the picture shows>\n"
+            f"Name only people {viewer} knows; otherwise describe them. This line isn't part of the reply.")
+
+
+def take_tag(text):
+    """(text without the PHOTO line, the description or None)."""
+    keep_lines, desc = [], None
+    for line in (text or "").split("\n"):
+        m = _PHOTO_RE.match(line)
+        if m:
+            desc = desc or clean_desc(m.group(1))
+        else:
+            keep_lines.append(line)
+    return "\n".join(keep_lines).rstrip(), desc
+
+
+def clean_desc(text):
+    d = re.sub(r"\s+", " ", str(text or "").replace("*", "")).strip().strip("\"'<>[]").strip().rstrip(".")
+    return d if len(d) <= _MAX_DESC else d[:_MAX_DESC - 1].rsplit(" ", 1)[0] + "…"
+
+
+def with_caption(desc, caption):
+    """How a photo message reads in history and later prompts."""
+    return f"[photo{': ' + desc if desc else ''}]" + (f" {caption}" if caption else "")
+
+
+# ---------------------------------------------------------------------------
+# The hook
+# ---------------------------------------------------------------------------
+
+def _on_photo(args):
+    """args: create_photo_from_photo_data's own, in order (after cls)."""
+    mode, photographer_id, targets, key, si = args[0], args[2], args[4], args[5], args[10]
+    try:
+        from crafting.photography_enums import CameraMode
+        if CameraMode.is_for_reference(mode):
+            return                 # a reference for a painting, not a photo
+        selfie = mode in (CameraMode.SELFIE_PHOTO, CameraMode.TWO_SIM_SELFIE_PHOTO)
+    except Exception:
+        selfie = "SELFIE" in str(mode)
+    if si is None:
+        si = _sim(photographer_id)
+    tex = getattr(key, "instance", None)
+    if si is None or not tex:
+        return
+    ids = ([si.sim_id] if selfie else []) + [t for t in (targets or ()) if t]
+    subjects = {}
+    for i in ids:
+        s = _sim(i)
+        if s is not None:
+            subjects[str(i)] = {"name": _name(s), "age": _age_key(s)}
+    _taken_at[_hex(tex)] = time.time() - 2
+    from . import milestones
+    with _lock:
+        data = _load()
+        if data is not None:
+            data["photos"][_hex(tex)] = {"by": str(si.sim_id), "subjects": subjects, "selfie": selfie,
+                                         "ticks": milestones._now_sim_ticks(), "desc": None}
+            _save(data)
+        first = not _new.get(si.sim_id)
+        _new.setdefault(si.sim_id, []).append(_hex(tex))
+    _log(f"photo {_hex(tex)} by {_name(si)}: {[s['name'] for s in subjects.values()]}")
+    if first:
+        from . import social
+        social._timer(_PROMPT_DELAY, lambda: _offer(si))
+
+
+def install_hook():
+    """Wrap Photography.create_photo_from_photo_data. Idempotent. True when
+    in place, False when the class isn't importable yet."""
+    global _hook_installed
+    if _hook_installed:
+        return True
+    try:
+        from crafting.photography import Photography
+    except Exception as e:
+        _log(f"install_hook: Photography not importable: {type(e).__name__}: {e}")
+        return False
+    if not getattr(Photography, "_llamafone_photos_hooked", False):
+        original = Photography.create_photo_from_photo_data.__func__
+
+        def _patched(cls, *args, **kwargs):
+            result = original(cls, *args, **kwargs)
+            try:
+                _on_photo(args)
+            except Exception as e:
+                _log(f"photo hook handler raised: {type(e).__name__}: {e}")
+            return result
+
+        Photography.create_photo_from_photo_data = classmethod(_patched)
+        Photography._llamafone_photos_hooked = True
+        _log("install_hook: create_photo_from_photo_data patched")
+    _hook_installed = True
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Photos in a sim's inventory
+# ---------------------------------------------------------------------------
+
+def _photo_def_ids():
+    out = set()
+    try:
+        from crafting.photography import Photography
+        for size in ("SMALL", "MEDIUM", "LARGE"):
+            for turn in ("PORTRAIT", "LANDSCAPE"):
+                d = getattr(Photography, f"{size}_{turn}_OBJ_DEF", None)
+                out.add(getattr(d, "id", d))
+    except Exception:
+        pass
+    out.discard(None)
+    return out
+
+
+def inventory(si):
+    """[(texture hex, object)], newest first. Paintings have a canvas too, so
+    only the game's photo objects and photos we saw taken count."""
+    try:
+        from objects import ALL_HIDDEN_REASONS
+        sim = si.get_sim_instance(allow_hidden_flags=ALL_HIDDEN_REASONS)
+        objs = list(getattr(sim, "inventory_component", None) or ())
+    except Exception as e:
+        _log(f"inventory: {type(e).__name__}: {e}")
+        return []
+    defs, known, out = _photo_def_ids(), (_load() or {}).get("photos") or {}, []
+    for n, o in enumerate(objs):
+        try:
+            canvas = getattr(o, "canvas_component", None)
+            tex = canvas.get_canvas_texture_id() if canvas is not None else None
+            if not tex:
+                continue
+            h = _hex(tex)
+            if h in known or getattr(getattr(o, "definition", None), "id", None) in defs:
+                out.append(((known.get(h) or {}).get("ticks") or -1, n, h, o))
+        except Exception:
+            continue
+    out.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    return [(h, o) for _t, _n, h, o in out]
+
+
+def _icon(obj):
+    try:
+        if obj is not None:
+            from distributor.shared_messages import IconInfoData
+            return IconInfoData(obj_instance=obj)
+    except Exception:
+        pass
+    return None
+
+
+def _label(tex):
+    """(name, detail) for the player's own list."""
+    rec, subs = get(tex) or {}, _subjects(tex)
+    names = [n.split(" ")[0] for i, n, _a in subs or () if not (rec.get("selfie") and i == rec.get("by"))]
+    who = " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+    if rec.get("selfie"):
+        title = f"Selfie with {who}" if who else "Selfie"
+    else:
+        title = f"Photo of {who}" if who else "Photo"
+    when = _when(tex)
+    return title, " · ".join(x for x in ((when[:1].upper() + when[1:]) if when else None, rec.get("desc")) if x)
+
+
+# ---------------------------------------------------------------------------
+# UI
+# ---------------------------------------------------------------------------
+
+def _can_text(si):
+    from . import phone
+    return _age_key(si) in {a.replace("_", "") for a in phone._PHONE_ELIGIBLE_AGES}
+
+
+def _offer(si):
+    """After photo mode closes: Text it / Post it / Not now."""
+    with _lock:
+        taken = _new.pop(si.sim_id, [])
+    if not taken or not config.get_photo_popup() or not config.is_configured() \
+            or _save_id.get_current_save_id() is None or not _can_text(si):
+        return
+    if len(taken) == 1:
+        _choose_action(si, taken[0], dict(inventory(si)).get(taken[0]))
+    else:
+        _choose_photo(si, [(t, dict(inventory(si)).get(t)) for t in reversed(taken)], "New photos",
+                      "Pick one to text or post on Llamagram. They all stay in the inventory.", "Not now")
+
+
+def open_photos(si):
+    """The Photos tile: every photo in this sim's inventory."""
+    from . import notifications
+    if _save_id.get_current_save_id() is None:
+        notifications.show("Llamafone", "Llamafone is off for this save until you save it once.")
+        return
+    photos = inventory(si)
+    if not photos:
+        notifications.show("Llamafone", f"{si.first_name} has no photos in their inventory. Take one with the phone, "
+                                        "then come back here to text it or post it.")
+        return
+    more = f" Showing the newest {_LIST_MAX} of {len(photos)}." if len(photos) > _LIST_MAX else ""
+    _choose_photo(si, photos[:_LIST_MAX], f"{si.first_name}'s photos", "Pick one to text or post on Llamagram." + more, "Close")
+
+
+def _choose_photo(si, photos, title, text, cancel):
+    from . import social
+    rows = [_label(t) + (_icon(o),) for t, o in photos]
+    social._picker(si, title, text, rows, lambda i: _choose_action(si, *photos[i]), ok="Choose", cancel=cancel)
+
+
+def _choose_action(si, tex, obj):
+    from . import social
+    rows = [("Text it", "Send it to someone. They'll look at the picture and answer.", _icon(obj))]
+    if social.enabled():
+        rows.append(("Post it", "Share it on Llamagram.", _icon(obj)))
+    title, detail = _label(tex)
+    social._picker(si, title, detail, rows, lambda i: _ready(si, tex, _start_text if i == 0 else _start_post),
+                   ok="Next", cancel="Not now")
+
+
+def _ready(si, tex, then):
+    """Check that the picture can be read and the model can see it, off the
+    game's thread, before the player writes anything."""
+    def _work():
+        from . import notifications
+        try:
+            data = image(tex)
+            if data is None:
+                notifications.show("Llamafone", "This photo can't be read until the game saves it. Save your game, "
+                                                "then open Llamafone > Photos to text or post it.")
+                return
+            problem = vision_problem()
+            if problem:
+                notifications.show("Llamafone", problem)
+                return
+            then(si, tex, data)
+        except Exception as e:
+            _log(f"photo flow failed: {type(e).__name__}: {e}")
+            notifications.show("Llamafone", "Something went wrong with that photo. The details are in Llamafone_Log.txt.")
+    threading.Thread(target=_work, daemon=True, name="Llamafone-Photo").start()
+
+
+def _start_text(si, tex, data):
+    from . import phone_ui_interactions, social
+
+    def _picked(contact):
+        social._text_input(si, f"Photo to {contact.get('name', '?')}", "Send", contact.get("sim_info"),
+                           lambda t: send(si, contact, tex, data, t),
+                           text="Add a message, or leave it empty to send just the photo.", allow_empty=True)
+    phone_ui_interactions._show_recipient_picker("text", si, _picked)
+
+
+def _start_post(si, tex, data):
+    from . import social
+
+    def _caption(text):
+        rows = [("Friends", "People your sim knows."),
+                ("Public", "Anyone in the world, including sims you've never met.")]
+        social._picker(si, f"Who can see {si.first_name}'s post?", social._snippet(text, 160), rows,
+                       lambda i: post(si, tex, data, text, "public" if i == 1 else "friends"), ok="Post", cancel="Cancel")
+    social._text_input(si, f"New Llamagram photo as {si.first_name}", "Next", si, _caption,
+                       text="Add a caption, or leave it empty.", allow_empty=True)
+
+
+def send(si, contact, tex, data, caption):
+    from . import phone
+    keep(tex, data)
+    return phone.send_text(contact, caption, sender_si=si, photo={"tex": _hex(tex), "bytes": data})
+
+
+def post(si, tex, data, caption, audience):
+    from . import social
+    keep(tex, data)
+    return social.player_post(si, caption, audience, photo=_hex(tex))
+
+
+def encode(data):
+    return base64.b64encode(data).decode("ascii")

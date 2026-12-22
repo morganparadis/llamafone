@@ -1050,16 +1050,19 @@ def _diff(prev, curr, name, sim_info=None):
                 events.append({
                     "type": "marriage",
                     "description": f"{name} got married",
+                    "spouse_id": str(curr_spouse),
                 })
             elif prev_spouse and not curr_spouse:
                 events.append({
                     "type": "divorce_or_widowed",
                     "description": f"{name} is no longer married (divorce, widowed, or breakup)",
+                    "ex_id": str(prev_spouse),
                 })
             elif prev_spouse and curr_spouse:
                 events.append({
                     "type": "remarriage",
                     "description": f"{name} remarried someone new",
+                    "spouse_id": str(curr_spouse),
                 })
 
     # Household membership -- check the ABSOLUTE household_id, not the

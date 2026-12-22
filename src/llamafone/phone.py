@@ -9,7 +9,7 @@ Players can reply with llama.reply <message> to continue the conversation.
 import random
 import threading
 
-from . import api_client, sim_context, config, journal, notifications, moodlets, events, interactions, past_events, group_texts, contact_prefs
+from . import api_client, sim_context, config, journal, notifications, moodlets, events, interactions, past_events, group_texts, contact_prefs, core_memories
 
 
 def _log_error(message):
@@ -4038,6 +4038,15 @@ def _describe_relationship(contact, recipient=None):
         except Exception:
             pass
 
+    # The moments these two will never forget (weddings, births, trips...).
+    if si is not None and recipient is not None:
+        try:
+            mem_block = core_memories.format_for_prompt(si, recipient)
+            if mem_block:
+                parts.append(mem_block)
+        except Exception:
+            pass
+
     return "\n".join(parts)
 
 
@@ -4549,6 +4558,7 @@ def generate_reply(player_message, callback=None, output=None):
         main_name=main_name,
         distance_rule=_distance_rule(other_name, main_name),
     )
+    system += core_memories.conversation_rule(other_name, main_name)
     rel_desc = _describe_relationship(contact, recipient=recipient)
     convo_text = _format_conversation_history(history, main_name, other_name)
     contact_id = getattr(contact.get("sim_info"), "sim_id", None)
@@ -4620,6 +4630,7 @@ def generate_reply(player_message, callback=None, output=None):
                 callback(text, error)
             return
 
+        text, core_memory = core_memories.take_tag(text)
         text_clean = _apply_mood_from_text(text, recipient=recipient, is_incoming=False, contact=contact)
         # Calls are a live two-way conversation -- the recipient is on the
         # other end of the line, so the reply should land the instant the
@@ -4655,6 +4666,7 @@ def generate_reply(player_message, callback=None, output=None):
                     shown = _show_phone_dialog(sender_si, title, text_clean, ring=ring, recipient_sim_info=recipient)
                 if not shown:
                     notifications.show(title, text_clean, output=output)
+                core_memories.record_conversation(core_memory, contact.get("sim_info"), geo_main)
                 if callback:
                     callback(text_clean, None)
             except Exception as _e:
@@ -4678,7 +4690,8 @@ def generate_reply(player_message, callback=None, output=None):
 
 def send_text(contact, player_message, callback=None, output=None,
               prompt_suffix=None, relationship_override=None,
-              recipient_override=None, first_contact=False):
+              recipient_override=None, first_contact=False,
+              sender_si=None, photo=None):
     """
     Send a text TO a specific sim. The player writes the message,
     and the sim responds in character.
@@ -4702,8 +4715,12 @@ def send_text(contact, player_message, callback=None, output=None,
     that bio via this override so the recipient reacts to what the
     player chose to share, not to their auto-derived facts. When
     None the default _describe_recipient block runs as usual.
+
+    `sender_si` -- who's texting, when it isn't simply the active sim.
+    `photo` -- {"tex", "bytes"} from photos.py: the picture goes to the AI,
+    and `player_message` is its caption (may be empty).
     """
-    main_si = sim_context.get_main_sim_info()
+    main_si = sender_si or sim_context.get_main_sim_info()
     main_name = main_si.first_name if main_si else "your Sim"
     other_name = contact["name"]
 
@@ -4721,6 +4738,8 @@ def send_text(contact, player_message, callback=None, output=None,
     _start_conversation(contact, "", recipient_sim=main_si)
     ckey = _conv_key(main_si, contact)
     _conversations[ckey]["history"] = [{"role": "you", "text": player_message}]
+    if photo:
+        from . import photos
 
     _refresh_milestones_for(contact, main_si)
 
@@ -4731,6 +4750,10 @@ def send_text(contact, player_message, callback=None, output=None,
         main_name=main_name,
         distance_rule=_distance_rule(other_name, main_name),
     )
+    if not first_contact:
+        system += core_memories.conversation_rule(other_name, main_name)
+    if photo:
+        system += photos.describe_rule(other_name)
     rel_desc = relationship_override if relationship_override else _describe_relationship(contact, recipient=main_si)
     contact_id = getattr(contact.get("sim_info"), "sim_id", None)
     main_sim_id = getattr(main_si, "sim_id", None)
@@ -4796,8 +4819,11 @@ def send_text(contact, player_message, callback=None, output=None,
     prompt = (
         f"Relationship info:\n{rel_desc}{history_block}{mutual_block}\n\n"
         f"{recipient_block}{events_block}{past_events_block}\n\n"
-        f"{main_name} just texted {other_name}: \"{player_message}\""
-        f"{context_tags}"
+        + (photos.facts_for(photo["tex"], main_si, contact.get("sim_info")) + "\n\n" if photo else "")
+        + (f"{main_name} just texted {other_name}: \"{player_message}\"" if not photo
+           else f"{main_name} just texted {other_name} the attached photo"
+                + (f", with this message: \"{player_message}\"" if player_message else ", with no message."))
+        + f"{context_tags}"
         f"{_contact_prefs_block(main_si, contact.get('sim_info'), other_name)}\n\n"
         f"Write {other_name}'s reply (1-3 short text messages). "
         f"If {main_name} mentions people or events you don't have details about, "
@@ -4817,6 +4843,15 @@ def send_text(contact, player_message, callback=None, output=None,
                 callback(text, error)
             return
 
+        sent = player_message
+        if photo:
+            text, desc = photos.take_tag(text)
+            sent = photos.with_caption(desc, player_message)
+            photos.set_desc(photo["tex"], desc)
+            photos.note_seen(photo["tex"], main_si, contact.get("sim_info"))
+            if ckey in _conversations and _conversations[ckey]["history"]:
+                _conversations[ckey]["history"][0]["text"] = sent
+        text, core_memory = core_memories.take_tag(text)
         text_clean = _apply_mood_from_text(text, recipient=main_si, is_incoming=False, contact=contact)
         delay = _calculate_reply_delay(contact)
 
@@ -4826,7 +4861,7 @@ def send_text(contact, player_message, callback=None, output=None,
             journal.add_entry(
                 "text",
                 f"Text conversation with {other_name}:\n"
-                f"{main_name}: {player_message}\n"
+                f"{main_name}: {sent}\n"
                 f"{other_name}: {text_clean}",
                 sim_name=other_name,
                 recipient_name=main_name,
@@ -4840,6 +4875,7 @@ def send_text(contact, player_message, callback=None, output=None,
                 shown = _show_phone_dialog(sender_si, title, text_clean, ring=False, recipient_sim_info=main_si)
             if not shown:
                 notifications.show(title, text_clean, output=output)
+            core_memories.record_conversation(core_memory, contact.get("sim_info"), main_si)
             if callback:
                 callback(text_clean, None)
 
@@ -4851,8 +4887,11 @@ def send_text(contact, player_message, callback=None, output=None,
         else:
             _show_reply()
 
+    message = {"role": "user", "content": prompt}
+    if photo:
+        message["images"] = [photo["bytes"]]
     return api_client.call_ai_async(
-        [{"role": "user", "content": prompt}],
+        [message],
         system=system,
         use_fast_model=True,
         callback=_on_send_text_result,
@@ -4886,6 +4925,7 @@ def send_call(contact, player_topic, callback=None, output=None):
         main_name=main_name,
         distance_rule=_distance_rule(other_name, main_name),
     )
+    system += core_memories.conversation_rule(other_name, main_name)
     rel_desc = _describe_relationship(contact, recipient=main_si)
     contact_id = getattr(contact.get("sim_info"), "sim_id", None)
     main_sim_id = getattr(main_si, "sim_id", None)
@@ -4931,7 +4971,9 @@ def send_call(contact, player_topic, callback=None, output=None):
     )
 
     def _on_send_call_result(text, error):
+        core_memory = None
         if text:
+            text, core_memory = core_memories.take_tag(text)
             text = _apply_mood_from_text(text, recipient=main_si, is_incoming=False, contact=contact)
             if ckey in _conversations:
                 _conversations[ckey]["history"].append({"role": "them", "text": text})
@@ -4952,6 +4994,7 @@ def send_call(contact, player_topic, callback=None, output=None):
                 shown = _show_phone_dialog(caller_si, title, text, recipient_sim_info=main_si)
             if not shown:
                 notifications.show(title, text, output=output)
+            core_memories.record_conversation(core_memory, caller_si, main_si)
         elif error:
             notifications.show_error(error, output=output)
         if callback:

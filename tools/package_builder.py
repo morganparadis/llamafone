@@ -412,6 +412,7 @@ STRINGS = {
     0x00CA2300: "Text",
     # Phone tile and Relationships-panel entry: the player's text threads
     0x00CA2400: "Messages",
+    0x00CA2500: "Photos",
 }
 
 # STBL packaging:

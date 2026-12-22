@@ -312,6 +312,8 @@ def _watch_loop():
             poll_once()
         except Exception as e:
             _log(f"poll raised: {type(e).__name__}: {e}")
+        from . import core_memories
+        core_memories.sync()   # logs its own errors
 
 
 def start_watcher():

@@ -668,6 +668,14 @@ class LlamafoneMessagesInteraction(_LlamafonePhoneInteractionBase):
         _show_threads(sim_info)
 
 
+class LlamafonePhotosInteraction(_LlamafonePhoneInteractionBase):
+    """Llamafone > Photos: photos in this sim's inventory, to text or post."""
+
+    def _fire(self):
+        from . import photos
+        photos.open_photos(getattr(self.sim, "sim_info", None) or self.sim)
+
+
 def _group_text_feature_enabled():
     """Master toggle for the group-text feature. When off, Send Text
     reverts to the single-select-only picker exactly as pre-3.4.
@@ -848,6 +856,30 @@ def _setting_definitions():
             "hint":   "Short trip = they'll meet up for dinners and dates, no travel excuses. "
                       "Far away = mostly calls and texts, visits only when planned. "
                       "Same town = worlds don't matter at all.",
+        },
+        {
+            "key":    "photo_popup",
+            "home":   "texting",
+            "label":  "Offer to send new photos: {value}",
+            "kind":   "bool",
+            "getter": config.get_photo_popup,
+            "hint":   "After you take a photo, ask whether to text it or post it. Off = use Llamafone > Photos.",
+        },
+        {
+            "key":    "core_memories_enabled",
+            "home":   "texting",
+            "label":  "Core memories: {value}",
+            "kind":   "bool",
+            "getter": config.get_core_memories_enabled,
+            "hint":   "Big moments never fade between the sims who were there. See or edit them in Manage contacts.",
+        },
+        {
+            "key":    "core_memory_popups",
+            "home":   "texting",
+            "label":  "New core memory pop-ups: {value}",
+            "kind":   "bool",
+            "getter": config.get_core_memory_popups,
+            "hint":   "A small notification when a new core memory is made.",
         },
         {
             "key":    "reply_delay_enabled",
@@ -2483,6 +2515,7 @@ def _show_contact_actions(anchor_sim, sim_id, contact):
         ("priority", "Favorite",            "2x more auto-events. AI treats them warmly."),
         ("clear",    "Clear state",         "Back to normal (keeps any freeform note)."),
         ("note",     "Edit note...",        "Freeform text about this contact, surfaced in AI prompts."),
+        ("memories", "Core memories...",    "The big moments they share. View, edit, pin, remove, or write one."),
         ("wipe",     "Wipe all preferences", "Remove state AND note. Full reset for this contact."),
     ]
 
@@ -2560,6 +2593,10 @@ def _show_contact_actions(anchor_sim, sim_id, contact):
                     _show_contact_actions(anchor_sim, sim_id, contact)
                 elif key == "note":
                     _show_contact_note_input(anchor_sim, sim_id, contact)
+                elif key == "memories":
+                    from . import core_memories
+                    core_memories.open_list(_extract_sim_info(anchor_sim), contact.get("sim_info"),
+                                            on_back=lambda: _show_contact_actions(anchor_sim, sim_id, contact))
                 elif key == "wipe":
                     contact_prefs.clear_prefs(anchor_id, sim_id)
                     notifications.show(

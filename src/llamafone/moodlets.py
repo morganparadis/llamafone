@@ -40,6 +40,11 @@ def extract_mood_tag(text):
     if not text:
         return text, None
 
+    # Callers that store core memories take this line first; anywhere else
+    # it must still never reach the player.
+    from . import core_memories
+    text, _ = core_memories.take_tag(text)
+
     lines = text.rstrip().split("\n")
     mood = None
 

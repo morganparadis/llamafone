@@ -132,6 +132,9 @@ try:
     from . import births
     if not births.install_hook():
         _log("births.install_hook: PregnancyTracker not importable yet; will retry from startup thread")
+    from . import photos
+    if not photos.install_hook():
+        _log("photos.install_hook: Photography not importable yet; will retry from startup thread")
     # Belt-and-braces detector for births that bypass the hook (MCCC,
     # off-lot NPC deliveries): polls known-pregnant sims every 2 minutes.
     births.start_watcher()
@@ -201,6 +204,7 @@ try:
                 interactions.install_hook()
                 past_events.install_hook()
                 births.install_hook()
+                photos.install_hook()
                 # Trim stale entries on each fresh load so files don't
                 # grow forever.
                 try:

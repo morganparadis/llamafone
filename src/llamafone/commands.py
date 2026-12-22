@@ -95,6 +95,7 @@ try:
         output("  llama.npcpost [First Last] — a friend posts now")
         output("  llama.feed / llama.inbox   — recent posts / social notifications")
         output("  llama.trips                — recorded vacations and getaways")
+        output("  llama.memories             — core memories in this save")
         output("  llama.sendtext First Last msg — text a specific sim")
         output("  llama.sendcall First Last msg — call a specific sim")
         output("  llama.contact First Last ... — mute/pause/priority a contact")
@@ -915,6 +916,15 @@ try:
         except Exception as e:
             output(f"[Llamafone] trip check failed: {type(e).__name__}: {e}")
         for line in trips.debug_summary():
+            output(f"[Llamafone] {line}")
+
+    @sims4.commands.Command("llama.memories", command_type=sims4.commands.CommandType.Live)
+    def cmd_memories(_connection=None):
+        """Check recorded events now, then list this save's core memories."""
+        output = sims4.commands.CheatOutput(_connection)
+        from . import core_memories
+        core_memories.sync()
+        for line in core_memories.debug_summary():
             output(f"[Llamafone] {line}")
 
     @sims4.commands.Command("llama.inbox", command_type=sims4.commands.CommandType.Live)

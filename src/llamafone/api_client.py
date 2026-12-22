@@ -20,6 +20,7 @@ gets normalized at this boundary -- callers only see:
     out: callback(text: str | None, error: str | None)
 
 """
+import base64
 import datetime
 import json
 import os
@@ -114,6 +115,8 @@ def _log_prompt(system, messages, model, provider):
             f.write("=== USER MESSAGES ===\n")
             for m in messages:
                 f.write(f"--- role: {m.get('role')} ---\n")
+                for img in m.get("images") or ():
+                    f.write(f"[photo attached: {max(1, len(img) // 1024)} KB JPEG]\n")
                 f.write(str(m.get("content", "")) + "\n\n")
     except Exception:
         pass
@@ -279,6 +282,43 @@ def _claude_effort(model):
     return effort
 
 
+def _attach_images(messages, provider):
+    """Messages may carry "images": [JPEG bytes]. Put them where this
+    provider expects them. Without images, the same list comes back."""
+    if not any(m.get("images") for m in messages):
+        return messages
+    out = []
+    for m in messages:
+        m = dict(m)
+        pics = [base64.b64encode(b).decode("ascii") for b in m.pop("images", None) or ()]
+        text = str(m.get("content", ""))
+        if not pics:
+            pass
+        elif provider == "claude":
+            m["content"] = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": p}}
+                            for p in pics] + [{"type": "text", "text": text}]
+        elif provider == "ollama":
+            m["images"] = pics
+        elif provider == "gemini":
+            m["parts"] = [{"inline_data": {"mime_type": "image/jpeg", "data": p}} for p in pics] + [{"text": text}]
+        else:   # OpenAI, OpenRouter, and LM Studio share one format
+            m["content"] = [{"type": "text", "text": text}] + [
+                {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + p}} for p in pics]
+        out.append(m)
+    return out
+
+
+_NO_VISION_WORDS = ("image", "vision", "multimodal", "mmproj")
+
+
+def _explain_no_vision(err, messages, model):
+    """A model that can't see turns the photo away: say so plainly."""
+    if err and any(m.get("images") for m in messages) and any(w in err.lower() for w in _NO_VISION_WORDS):
+        from . import photos
+        return photos.no_vision_message(model)
+    return err
+
+
 def _call_claude(api_key, model, max_tokens, system, messages):
     body = {"model": model, "max_tokens": int(max_tokens) + _CLAUDE_REPLY_HEADROOM, "messages": messages}
     if system:
@@ -430,7 +470,7 @@ def _call_gemini(api_key, model, max_tokens, system, messages):
     contents = []
     for m in messages:
         role = "model" if m.get("role") == "assistant" else "user"
-        contents.append({"role": role, "parts": [{"text": str(m.get("content", ""))}]})
+        contents.append({"role": role, "parts": m.get("parts") or [{"text": str(m.get("content", ""))}]})
     # Gemini 2.5 flash/pro count "thinking" tokens against maxOutputTokens,
     # so a 512 budget can be entirely eaten by silent reasoning and the
     # visible reply comes back empty or truncated mid-sentence. Disable
@@ -798,7 +838,8 @@ def call_ai_async(messages, system=None, use_fast_model=False, callback=None, ma
     Make an async call to the configured AI provider on a background thread.
 
     Args:
-        messages: list of {"role": "user"|"assistant", "content": str}
+        messages: list of {"role": "user"|"assistant", "content": str,
+                  "images": [JPEG bytes] (optional)}
         system:   optional system prompt string
         use_fast_model: ignored (kept for callers); every request uses the one
                         model, config.get_model()
@@ -849,6 +890,7 @@ def call_ai_async(messages, system=None, use_fast_model=False, callback=None, ma
 
         # Log the prompt so we can debug what the AI actually saw
         _log_prompt(effective_system, effective_messages, model, provider)
+        effective_messages = _attach_images(messages, provider)
         started = time.time()
 
         try:
@@ -887,6 +929,7 @@ def call_ai_async(messages, system=None, use_fast_model=False, callback=None, ma
                    "(Llamafone > Settings > AI settings), or try a different model.")
         if err:
             _log_failure(provider, model, err, time.time() - started)
+            err = _explain_no_vision(err, messages, model)
             err = _explain_model_gone(provider, model, err)
             err = _explain_busy(provider, err)
         if callback:

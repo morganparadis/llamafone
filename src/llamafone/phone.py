@@ -80,6 +80,9 @@ _pending_reply_key = None
 # save -- a stale Timer firing in the new save's context would write into
 # the wrong conversation. See save_id._on_save_loaded.
 _active_timers = []
+# Goes up on every save switch, so a photo request still in flight can tell
+# it belongs to the save the player left (photos.switched).
+_load_epoch = 0
 _active_timers_lock = threading.Lock()
 
 # Ephemeral per-group runtime state -- lives in memory only, rebuilt on
@@ -117,6 +120,8 @@ def _cancel_all_timers():
 
     Also clears the ephemeral group-text runtime state so a mid-round
     cascade queued in save A doesn't try to keep running in save B."""
+    global _load_epoch
+    _load_epoch += 1
     with _active_timers_lock:
         for t in _active_timers:
             try:
@@ -4820,6 +4825,12 @@ def send_text(contact, player_message, callback=None, output=None,
         f"{interaction_tag}"
     )
 
+    if photo:
+        began = photos.session()
+        hide = photos.name_hider(photo["tex"], main_si, [contact.get("sim_info")], heard=history_block)
+        rel_desc, mutual_block, recipient_block, events_block, past_events_block = map(
+            hide, (rel_desc, mutual_block, recipient_block, events_block, past_events_block))
+
     prompt = (
         f"Relationship info:\n{rel_desc}{history_block}{mutual_block}\n\n"
         f"{recipient_block}{events_block}{past_events_block}\n\n"
@@ -4837,6 +4848,8 @@ def send_text(contact, player_message, callback=None, output=None,
         prompt = prompt + "\n\n" + prompt_suffix
 
     def _on_send_text_result(text, error):
+        if photo and photos.switched(began):
+            return
         if error:
             notifications.show_error(error, output=output)
             if callback:

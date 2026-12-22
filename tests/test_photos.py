@@ -66,12 +66,26 @@ import llamafone.social as social
 import llamafone.phone as phone
 import llamafone.photos as ph
 import llamafone.journal as journal
+REAL = ph.vision_problem, ph.image, ph.threading
 
 TIMERS = []
 social._timer = lambda d, fn: TIMERS.append(fn)
 MET = set()
 phone._have_clearly_met = lambda a, b: (int(a), int(b)) in MET or (int(b), int(a)) in MET
-social._network_ids = lambda si: {"1", "2", "3"} - {str(si.sim_id)}
+# As in the game: every viewer's network lists the whole PLAYED household,
+# with empty fields for the ones they have no relationship with.
+RELS = {(3, 1): "friend"}
+def network(si):
+    played = [{"sim_id": i, "in_household": True, "status": RELS.get((si.sim_id, i), ""), "friendship": None, "romance": None}
+              for i in (1, 2, 7) if i != si.sim_id]
+    return played + [{"sim_id": b, "in_household": False, "status": s, "friendship": 20, "romance": 0}
+                     for (a, b), s in RELS.items() if a == si.sim_id and b not in (1, 2, 7)]
+social._network = network
+import llamafone.sim_context as sc
+SEEN = set()
+sc.has_met_in_person = lambda si, i: (si.sim_id, int(i)) in SEEN
+BORN = [None]                                 # tick of Fran's latest birth
+ms.days_since_milestone = lambda i, t: None if BORN[0] is None else (NOW[0] - BORN[0]) / float(ms._TICKS_PER_DAY)
 social._children_ids = lambda si: {7} if si.sim_id in (1, 2) else set()
 ms._young_child_ids = lambda si: {7} if si.sim_id in (1, 2) else set()
 TOLD = []
@@ -118,7 +132,7 @@ def snap(tex, mode, targets, si=FRAN):
 
 
 OFFER = []
-real_offer, ph._offer = ph._offer, lambda si: OFFER.append((si, ph._new.pop(si.sim_id, [])))
+real_offer, ph._offer = ph._offer, lambda si: OFFER.append((si, ph._new.pop((phone._load_epoch, si.sim_id), [])))
 T1, T2, T3 = 0xC0000000000006CC, 0xC0000000000006CD, 0xC0000000000006CE
 chk("the game's own result comes back", snap(T1, CameraMode.SELFIE_PHOTO, [3]) == "made" and CALLS == [(Photography, CALLS[0][1])])
 snap(T2, CameraMode.SIM_PHOTO, [7, 6])
@@ -154,7 +168,21 @@ chk("the other parent knows the baby", "Miley Hansen (newborn baby), who Aksel k
 MET.add((3, 6)); chk("met once: named", "Bea Stranger" in ph.facts_for(T2, FRAN, APOLLO)); MET.clear()
 chk("older photo: don't guess", "Don't guess names" in ph.facts_for(0x77, FRAN, APOLLO))
 c = ph.facts_for_crowd(T2, FRAN, [APOLLO, AKS])
-chk("crowd: who knows the baby, nobody knows Bea", "known by Aksel Hansen;" in c and "none of the commenters have met them" in c, c)
+chk("crowd: who knows the baby, nobody knows Bea", "known by Aksel Hansen;" in c and "Bea" not in c and "a elderly" not in c
+    and "elderly woman none of the commenters have met" in c, c)
+f = ph.facts_for(T1, APOLLO, BEA)
+chk("a sim from the played household isn't 'known' to a stranger", "Fran" not in f, f)
+f = ph.facts_for(T2, AKS, APOLLO)
+RELS[(3, 2)] = "coworker"; SIMS[2].age = "ADULT"
+chk("played-household sim with a real relationship is known", ph.knows(APOLLO, 2) and not ph.knows(BEA, 2)); del RELS[(3, 2)]
+RELS[(3, 7)] = "family"; chk("a relative who hasn't seen the baby hasn't met it", not ph.knows(APOLLO, 7))
+SEEN.add((3, 7)); chk("...until they do", ph.knows(APOLLO, 7)); SEEN.clear(); del RELS[(3, 7)]
+hide = ph.name_hider(T2, FRAN, [APOLLO])
+h = hide("Fran's household:\n  - Miley Hansen (daughter, BABY)\nMiley was born. Miley Cyrus sang. Fran Hansen, Bea")
+chk("unmet names come out of the rest of the prompt, other sims stay", h == "Fran's household:\n  - [the newborn baby in the photo] (daughter, BABY)\n"
+    "[the newborn baby in the photo] was born. Miley Cyrus sang. Fran Hansen, [the elderly woman in the photo]", h)
+chk("a name they've already been told stays", "Miley" in ph.name_hider(T2, FRAN, [APOLLO], heard="Fran: we named her Miley!")("Miley Hansen"))
+chk("names someone knows stay", "Miley" in ph.name_hider(T2, FRAN, [APOLLO, AKS])("Miley Hansen"))
 SIMS[7].age = "TODDLER"; chk("age as it was in the photo", "newborn baby" in ph.facts_for(T2, FRAN, AKS)); SIMS[7].age = "BABY"
 NOW[0] += 3 * 1500 * 60 * 24; chk("old photo says when, by the game clock", "Taken 3 days ago" in ph.facts_for(T1, FRAN, APOLLO), ph.facts_for(T1, FRAN, APOLLO)); NOW[0] -= 3 * 1500 * 60 * 24
 
@@ -180,6 +208,13 @@ api._last_prompt_path = lambda: tmp + "/LastPrompt.txt"   # never the real Mods 
 api._log_prompt("s", msg, "m", "claude")
 chk("prompt log notes the photo, not its bytes", "[photo attached:" in open(api._last_prompt_path(), encoding="utf-8").read())
 chk("'can't see' error explained", "can't look at pictures" in api._explain_no_vision("model does not support image input", msg, "m1"))
+for e in ("No endpoints found that support image input", "this model is missing data required for image input",
+          "image input is not supported - hint: if this is unexpected, you may need to provide the mmproj",
+          "Invalid content type. image_url is only supported by certain models.", "unknown variant `image_url`, expected `text`"):
+    chk("can't see: " + e[:40], "can't look at" in api._explain_no_vision(e, msg, "m"))
+for e in ("image exceeds 5 MB maximum", "Rate limit: images per min", "Provisioned throughput isn't supported here",
+          "Could not process image", "Unsupported image format", "failed to decode image"):
+    chk("not about seeing: " + e[:40], api._explain_no_vision(e, msg, "m") == e)
 chk("other errors, and texts without photos, unchanged", api._explain_no_vision("Overloaded", msg, "m") == "Overloaded" and api._explain_no_vision("bad image", plain, "m") == "bad image")
 
 ANS = {}
@@ -205,14 +240,14 @@ phone._calculate_reply_delay = lambda c: 0
 phone._show_phone_dialog = lambda si, t, b, **k: POP.append(b) or True
 phone._refresh_milestones_for = lambda *a: None
 phone._describe_relationship = lambda *a, **k: "REL"
-phone._describe_recipient = lambda *a, **k: "RECIP"
+phone._describe_recipient = lambda *a, **k: "Fran's household:\n  - Miley Hansen (daughter, BABY)"
 phone._apply_mood_from_text = lambda text, **k: phone.moodlets.extract_mood_tag(text)[0]
 phone._get_mutual_contacts = lambda c: []
 REPLY[0] = "omg you had a BABY?\nMOOD: happy\nPHOTO: A newborn asleep next to an elderly woman."
 ph.send(FRAN, {"name": "Apollo Woodruff", "sim_info": APOLLO}, T2, JPG, "look who's here")
 m, system = REQ[-1]
 chk("picture and facts go with the text", m[0]["images"] == [JPG] and "Fran's own child" in m[0]["content"] and "attached photo, with this message: \"look who's here\"" in m[0]["content"], m[0]["content"])
-chk("Bea's name isn't in the prompt", "Bea" not in m[0]["content"])
+chk("no unmet name anywhere in the prompt", "Bea" not in m[0]["content"] and "Miley" not in m[0]["content"], m[0]["content"])
 chk("asked for the PHOTO line", "PHOTO: <one neutral" in system)
 chk("reply shown without tags", POP[-1] == "omg you had a BABY?", POP[-1])
 chk("history keeps the description", J[-1][1] == "Text conversation with Apollo Woodruff:\nFran: [photo: A newborn asleep next to an elderly woman] look who's here\nApollo Woodruff: omg you had a BABY?", J[-1][1])
@@ -231,7 +266,7 @@ social._audience_candidates = lambda si, aud: [(APOLLO, "friend", False), (AKS, 
 social._provisional_projection = lambda *a: None
 for fn in ("_partner_line", "_context_line", "_poster_life_block"): setattr(social, fn, lambda *a: "")
 social._pair_history = lambda *a, **k: []
-social._sim_brief = lambda si, **k: "adult"
+social._sim_brief = lambda si, with_kids=False: "adult; kids: Miley Hansen" if with_kids else "adult"
 social.followers_of = lambda si: 50
 social._schedule_batches = lambda *a: ANS.setdefault("picked", a[2])
 social._project = lambda *a, **k: ANS.__setitem__("projected", a[2])
@@ -252,17 +287,29 @@ n = len(REQ); social._generate_comments(p["id"])
 chk("picture gone: no made-up comments, no request", len(REQ) == n and ANS["projected"] == [])
 REPLY[0] = "[]"; p = social.player_post(FRAN, "hello"); TIMERS.pop()()
 chk("ordinary post unchanged", "images" not in REQ[-1][0][0] and "photo" not in REQ[-1][1].split("Output ONLY")[1] and "photo" not in p)
+social._audience_candidates = lambda si, aud: [(APOLLO, "friend; has NOT met Miley in person yet", False)]
+r.ResourceLoader = lambda k: types.SimpleNamespace(load_raw=lambda silent_fail: JPG)
+REPLY[0] = "[]"; p = ph.post(FRAN, T2, JPG, "meet Miley!", "friends"); TIMERS.pop()()
+c = REQ[-1][0][0]["content"]
+chk("post: only the player's own caption names the baby", c.count("Miley") == 1 and "POST:\nmeet Miley!" in c, c)
+REPLY[0] = (None, ph.no_vision_message("m1")); POP.clear(); TIMERS.clear()
+p = ph.post(FRAN, T2, JPG, "", "friends"); TIMERS.pop()()
+chk("model can't see: said once, not retried", not TIMERS and "can't look at pictures" in POP[-1] and "next time you load" in POP[-1], (TIMERS, POP))
+REPLY[0] = (None, "Overloaded"); p = ph.post(FRAN, T2, JPG, "", "friends"); TIMERS.pop()()
+chk("busy: still retried", len(TIMERS) == 1); TIMERS.clear()
+r.ResourceLoader = lambda k: types.SimpleNamespace(load_raw=lambda silent_fail: None)
+
 
 # --- 7. Pop-ups and the tile --------------------------------------------------
 PICK = []
 social._picker = lambda a, title, text, rows, on_pick, ok="", cancel="", **k: PICK.append((title, [x[0] for x in rows], cancel, on_pick))
-ph._new[1] = [ph._hex(T1)]; real_offer(FRAN)
+ph._new[(phone._load_epoch, 1)] = [ph._hex(T1)]; real_offer(FRAN)
 chk("Text it / Post it / Not now", PICK[-1][:3] == ("Selfie with Apollo", ["Text it", "Post it"], "Not now"), PICK[-1])
-ph._new[1] = [ph._hex(T1), ph._hex(T2)]; real_offer(FRAN)
+ph._new[(phone._load_epoch, 1)] = [ph._hex(T1), ph._hex(T2)]; real_offer(FRAN)
 chk("several photos: pick one, newest first", PICK[-1][1] == ["Photo of Miley and Bea", "Selfie with Apollo"], PICK[-1])
-n = len(PICK); CFG["popup"] = False; ph._new[1] = [ph._hex(T1)]; real_offer(FRAN); CFG["popup"] = True
+n = len(PICK); CFG["popup"] = False; ph._new[(phone._load_epoch, 1)] = [ph._hex(T1)]; real_offer(FRAN); CFG["popup"] = True
 chk("pop-up off: quiet", len(PICK) == n)
-ph._new[7] = [ph._hex(T1)]; real_offer(MILEY); chk("too young to text: quiet", len(PICK) == n)
+ph._new[(phone._load_epoch, 7)] = [ph._hex(T1)]; real_offer(MILEY); chk("too young to text: quiet", len(PICK) == n)
 def obj(tex, d): return types.SimpleNamespace(canvas_component=types.SimpleNamespace(get_canvas_texture_id=lambda: tex), definition=types.SimpleNamespace(id=d))
 Photography.SMALL_PORTRAIT_OBJ_DEF = types.SimpleNamespace(id=555)
 FRAN.objs = [obj(0x55, 555), obj(0x66, 999), obj(T1, 555), types.SimpleNamespace()]
@@ -280,5 +327,72 @@ ph.image = lambda t: JPG; ph.vision_problem = lambda: "blind"
 ph._ready(FRAN, T1, lambda *a: THEN.append(a)); chk("blind model: told before writing anything", POP[-1] == "blind" and not THEN)
 ph.vision_problem = lambda: None
 ph._ready(FRAN, T1, lambda *a: THEN.append(a)); chk("ready: goes on", THEN == [(FRAN, T1, JPG)])
+
+ph._offer = lambda si: OFFER.append((si, ph._new.pop((phone._load_epoch, si.sim_id), [])))
+ph.vision_problem, ph.image, ph.threading = REAL
+
+# --- 8. Baby news lands on the right birth ----------------------------------
+DAY = ms._TICKS_PER_DAY
+SIMS[8] = SI(8, "Max", "Hansen", "BABY", True, "H")
+YOUNG = {7}
+ms._young_child_ids = lambda si: set(YOUNG) if si.sim_id in (1, 2) else set()
+def told(tex, sender=FRAN):
+    TOLD.clear(); ph.note_seen(tex, sender, APOLLO); return bool(TOLD)
+BORN[0] = NOW[0] - DAY; chk("photo after the birth: told", told(T2))
+chk("the other parent's photo counts too", told(T2, AKS) and TOLD[0][0] == 2)
+BORN[0] = NOW[0] + DAY // 12; chk("birth noted two hours after the photo: told", told(T2))
+NOW[0] += 40 * DAY; BORN[0] = NOW[0] - DAY
+chk("old photo, new birth since: not told", not told(T2)); NOW[0] -= 40 * DAY
+YOUNG.add(8); BORN[0] = NOW[0] - DAY; SIMS[7].age = "INFANT"
+chk("photo of the older baby: not told", not told(T2))
+SIMS[8].age = "INFANT"; SIMS[7].age_progress, SIMS[8].age_progress = 5.0, 1.0; chk("two infants, the older one: not told", not told(T2))
+SIMS[7].age_progress = 1.0; chk("twins: told", told(T2)); SIMS[7].age = "BABY"; YOUNG.discard(8)
+
+# --- 9. The game reuses ids after quitting without saving --------------------
+OLD, NEWPIC = JPG, b"\xff\xd8\xff\xe0" + b"another" * 40
+p = ph.post(FRAN, T1, OLD, "first", "friends"); TIMERS.clear()
+r.ResourceLoader = lambda k: types.SimpleNamespace(load_raw=lambda silent_fail: NEWPIC)
+snap(T1, CameraMode.SIM_PHOTO, [6]); TIMERS.clear()
+chk("same id, new photo: the new picture and people", ph.image(T1) == NEWPIC and set(ph.get(T1)["subjects"]) == {"6"})
+ref = social.get_post(p["id"])["photo"]["tex"]
+chk("the old post keeps its own picture and people", ref == ph._hex(T1) + "~1" and ph.image(ref) == OLD and set(ph.get(ref)["subjects"]) == {"1", "3"}, ref)
+snap(T1, CameraMode.PAINT_BY_REFERENCE, [])
+chk("a painting took the id: the photo steps aside", ph.get(T1) is None and set(ph.get(ph._hex(T1) + "~2")["subjects"]) == {"6"})
+KEYS = []; r.ResourceLoader = lambda k: types.SimpleNamespace(load_raw=lambda silent_fail: KEYS.append(k))
+snap(T1, CameraMode.SIM_PHOTO, []); ph.image(T1); TIMERS.clear()
+chk("the game's own key is asked first, then the save-file kind", len(KEYS) == 2 and KEYS[0].instance == T1 and KEYS[1][0] == 0xE88DB35F, KEYS)
+
+# --- 10. Another save loaded while a request is on its way --------------------
+other = DATA.replace("00000001", "00000002"); os.makedirs(other)
+sid.data_path = lambda n: os.path.join(DATA if SAVE[0].endswith("1") else other, n) if SAVE[0] else None
+def switch_save(): SAVE[0] = "Slot_00000002"; sid._last_handled_save_id = SAVE[0]; phone._cancel_all_timers()
+def back(): SAVE[0] = "Slot_00000001"; sid._last_handled_save_id = SAVE[0]
+def late(then):
+    def go(messages, system=None, callback=None, **k): then(); callback(*(REPLY[0] if isinstance(REPLY[0], tuple) else (REPLY[0], None)))
+    api.call_ai_async = go
+back(); late(switch_save); n = len(J); TOLD.clear(); POP.clear(); REPLY[0] = "aw\nPHOTO: A baby."
+ph.send(FRAN, {"name": "Apollo Woodruff", "sim_info": APOLLO}, T2, JPG, "")
+chk("text: nothing shown or written in the other save", len(J) == n and not TOLD and not POP and not os.listdir(other), (J[n:], TOLD, POP, os.listdir(other)))
+back(); social._cache = None; api.call_ai_async = fake_ai; REPLY[0] = "[]"
+p = ph.post(FRAN, T2, JPG, "hi", "friends"); go = TIMERS.pop(); late(switch_save); TOLD.clear()
+REPLY[0] = json.dumps([{"verdict": "good", "photo": "A baby"}, {"name": "Apollo Woodruff", "comment": "aw"}]); go()
+chk("post: nothing written in the other save", not TOLD and not os.path.exists(other + "/Photos.json"), os.listdir(other))
+back(); social._cache = None
+chk("post: its comments still come when that save loads", not social.get_post(p["id"]).get("pass_done"))
+def save_as(): SAVE[0] = "Slot_00000002"; sid._last_handled_save_id = SAVE[0]
+late(save_as); n = len(J); REPLY[0] = "aw"
+ph.send(FRAN, {"name": "Apollo Woodruff", "sim_info": APOLLO}, T2, JPG, "")
+chk("Save As isn't a switch: the reply still comes", len(J) == n + 1); back()
+snap(T3, CameraMode.SELFIE_PHOTO, []); phone._cancel_all_timers(); TIMERS.clear()
+snap(T3 + 1, CameraMode.SELFIE_PHOTO, [])
+chk("a pop-up lost to a save switch doesn't silence the next one", len(TIMERS) == 1); OFFER.clear(); TIMERS.pop()()
+chk("...and only offers this save's photo", OFFER[0][1] == [ph._hex(T3 + 1)], OFFER)
+import threading as _th
+opened = []; ph.vision_problem = lambda: switch_save(); ph.image = lambda t: JPG
+ph._ready(FRAN, T2, lambda *a: opened.append(a)); [t.join(5) for t in _th.enumerate() if t.name == "Llamafone-Photo"]
+chk("save switched during the model check: no dialog", not opened); back()
+svc.get_photography_service = lambda: types.SimpleNamespace(get_loots_for_photo=lambda: [types.SimpleNamespace(
+    _AUTO_FACTORY=types.SimpleNamespace(FACTORY_TYPE=type("RotateTargetPhotoLoot", (), {})), photographer=types.SimpleNamespace(sim_info=AKS))])
+snap(T3 + 2, CameraMode.SIM_PHOTO, [1]); chk("photo belongs to the sim the game gives it to", ph.get(T3 + 2)["by"] == "2")
 
 print("RESULT: ALL PASS" if not fails else f"RESULT: {len(fails)} FAIL: {fails}")

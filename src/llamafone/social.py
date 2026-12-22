@@ -218,6 +218,18 @@ def _set_photo_desc(post_id, desc):
                 return
 
 
+def move_photo(old, new):
+    """The game gave a posted photo's id to a new picture: point the posts
+    at the name the old picture is kept under now (photos._set_aside)."""
+    with _lock:
+        data = _load()
+        posts = [p for p in (data or {}).get("posts") or () if (p.get("photo") or {}).get("tex") == old]
+        for p in posts:
+            p["photo"]["tex"] = new
+        if posts:
+            _save(data)
+
+
 def _add_post(author_si, text, audience, is_player, viewer_id=None, photo=None):
     with _lock:
         data = _load()
@@ -1460,6 +1472,8 @@ def _failure_reason(err):
     except Exception:
         prov = "The AI"
     low = (err or "").lower()
+    if "can't look at pictures" in low:
+        return "The AI model you picked can't look at pictures"
     if any(k in low for k in ("too busy", "high demand", "overloaded")):
         return f"{prov} says it's too busy right now"
     if "timed out" in low or "took too long" in low:
@@ -1508,6 +1522,7 @@ def _generate_comments(post_id, attempt=0):
         picture = None
         if post.get("photo"):
             from . import photos
+            began = photos.session()
             picture = photos.image(post["photo"].get("tex"))
             if picture is None:
                 # Comments on a picture nobody saw would be made up.
@@ -1531,6 +1546,11 @@ def _generate_comments(post_id, attempt=0):
         life = _poster_life_block(poster_si)
         if life:
             lines += ["", "POSTER'S RECENT LIFE (facts; see the rules for who would know them):", life]
+        def hide(line):
+            return line
+        if picture is not None:
+            hide = photos.name_hider(post["photo"]["tex"], poster_si, [c[0] for c in cands])
+            lines = [hide(l) for l in lines]
         n_followers = followers_of(poster_si)
         cap = 12 if n_followers >= _FAN_ACCOUNT_MIN else 10
         n_fans = _fan_comment_count(n_followers, post.get("audience"))
@@ -1541,7 +1561,7 @@ def _generate_comments(post_id, attempt=0):
             at = lines.index("CANDIDATES:")
             lines[at:at] = [photos.facts_for_crowd(post["photo"]["tex"], poster_si, [c[0] for c in cands]), ""]
         for si, rel, stranger in cands:
-            lines.append(f"- {_name(si)} -- {rel}; {_sim_brief(si)}")
+            lines.append(f"- {_name(si)} -- {hide(rel)}; {_sim_brief(si)}")
             if not stranger:
                 for h in _pair_history(si, poster_si):
                     lines.append(f"    recent between them: {h}")
@@ -1553,8 +1573,13 @@ def _generate_comments(post_id, attempt=0):
                        '{"verdict": "good", "why": "few words", "photo": "what it shows"}')
 
         def _on_result(text, err):
+            if picture is not None and photos.switched(began):
+                _log(f"comment pass for {post_id}: save switched; it runs again when that save loads")
+                return
             if err or not text:
-                retry = attempt < _COMMENT_RETRIES
+                # A model that can't see won't see on the next try either.
+                blind = picture is not None and "can't look at pictures" in (err or "")
+                retry = attempt < _COMMENT_RETRIES and not blind
                 if retry:
                     delay = random.uniform(*_COMMENT_RETRY_DELAY)
                     _log(f"comment pass for {post_id} failed: {err} -- retrying in {delay:.0f}s")

@@ -308,12 +308,18 @@ def _attach_images(messages, provider):
     return out
 
 
-_NO_VISION_WORDS = ("image", "vision", "multimodal", "mmproj")
+_ABOUT_IMAGES = re.compile(r"image|\bvision\b|multimodal|mmproj", re.IGNORECASE)
+_CANT_SEE = re.compile(r"support|unknown variant|expected `?text|missing data required|mmproj|cannot (?:see|read|process) images"
+                       r"|not a (?:vision|multimodal)", re.IGNORECASE)
+# The model can see, but this picture or this moment was the problem.
+_NOT_ABOUT_SEEING = re.compile(r"too large|too big|exceed|dimension|rate.?limit|quota|per min|timed out|overloaded"
+                               r"|image format|media.?type|mime|decode", re.IGNORECASE)
 
 
 def _explain_no_vision(err, messages, model):
     """A model that can't see turns the photo away: say so plainly."""
-    if err and any(m.get("images") for m in messages) and any(w in err.lower() for w in _NO_VISION_WORDS):
+    if err and any(m.get("images") for m in messages) and _ABOUT_IMAGES.search(err) \
+            and _CANT_SEE.search(err) and not _NOT_ABOUT_SEEING.search(err):
         from . import photos
         return photos.no_vision_message(model)
     return err

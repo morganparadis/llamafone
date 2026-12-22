@@ -21,7 +21,9 @@ If the model can't see images, nothing is sent and the player is told why.
 
 Per save: Photos.json {"v":1, "photos": {texture_hex: {"by", "subjects":
 {sim_id: {"name","age"}}, "ticks", "selfie", "desc"}}} and Photos/<hex>.jpg
-for photos that were sent or posted. Nothing is pruned.
+for photos that were sent or posted. Nothing is pruned. The game's ids are a
+plain counter: quit without saving and the next photo gets the same id
+again. The earlier photo then moves to "<hex>~1" (_set_aside).
 """
 import base64
 import datetime
@@ -44,8 +46,9 @@ _MAX_DESC = 220
 
 _lock = threading.RLock()
 _hook_installed = False
-_new = {}                  # photographer id -> [texture ids] not offered yet
-_taken_at = {}             # texture id -> clock time, this session (file check only)
+_new = {}                  # (load, photographer id) -> [texture ids] not offered yet
+_taken_at = {}             # (load, texture id) -> clock time (file check only)
+_given_key = {}            # (load, texture id) -> the game's own resource key
 
 _PHOTO_RE = re.compile(r"^[\s*_>\-]*PHOTO\s*:\s*(.*)$", re.IGNORECASE)
 _AGE_WORDS = {"BABY": "newborn baby", "INFANT": "baby", "TODDLER": "toddler", "CHILD": "child", "TEEN": "teen",
@@ -101,6 +104,50 @@ def _save(data):
         return False
 
 
+def _load_number():
+    from . import phone
+    return phone._load_epoch
+
+
+def session():
+    """Which loaded game this is; pass it to switched() later."""
+    return _load_number(), _save_id.get_current_save_id()
+
+
+def switched(began):
+    """Has the player gone to another save since session()? Answers that
+    arrive then belong to the save they left. A Save As isn't a switch: the
+    same game goes on under a new id."""
+    load, sid = began
+    now = _save_id.get_current_save_id()
+    gone = load != _load_number() or (now is not None and now != sid
+                                      and now != getattr(_save_id, "_last_handled_save_id", None))
+    if gone:
+        _log("save switched while a photo was on its way; dropped, nothing written")
+    return gone
+
+
+def _set_aside(data, h):
+    """A new picture got an id we already have notes or a kept picture for:
+    the earlier one moves to its own name, so neither shows as the other."""
+    kept = _kept_path(h)
+    has_file = bool(kept) and os.path.exists(kept)
+    if h not in data["photos"] and not has_file:
+        return False
+    n = 1
+    while f"{h}~{n}" in data["photos"] or os.path.exists(_kept_path(f"{h}~{n}") or ""):
+        n += 1
+    ref = f"{h}~{n}"
+    if has_file:
+        os.replace(kept, _kept_path(ref))
+    if h in data["photos"]:
+        data["photos"][ref] = data["photos"].pop(h)
+    from . import social
+    social.move_photo(h, ref)
+    _log(f"photo id {h} was used before (quit without saving?); the earlier photo is now {ref}")
+    return True
+
+
 def _hex(tex):
     return tex if isinstance(tex, str) else f"{int(tex):016x}"
 
@@ -130,13 +177,27 @@ def _is_jpeg(b):
 
 
 def _from_game(tex):
+    """Ask with the key the game gave us for this photo, then with the type
+    and group photos have in a save file."""
     try:
         import sims4.resources as r
-        data = bytes(r.ResourceLoader(r.Key(_IMG_TYPE, int(_hex(tex), 16), _IMG_GROUP)).load_raw(silent_fail=True) or b"")
-        return data if _is_jpeg(data) else None
+        keys = [_given_key.get((_load_number(), _hex(tex))), r.Key(_IMG_TYPE, int(_hex(tex), 16), _IMG_GROUP)]
     except Exception as e:
         _log(f"game loader: {type(e).__name__}: {e}")
         return None
+    for key in keys:
+        if key is None:
+            continue
+        try:
+            data = bytes(r.ResourceLoader(key).load_raw(silent_fail=True) or b"")
+        except Exception as e:
+            _log(f"game loader, {key}: {type(e).__name__}: {e}")
+            continue
+        if _is_jpeg(data):
+            return data
+        if data:
+            _log(f"game loader, {key}: {len(data)} bytes, not a JPEG (starts {data[:8]!r})")
+    return None
 
 
 def _from_package(path, tex):
@@ -169,7 +230,7 @@ def _from_save_file(tex):
     (a Save As or autosave)."""
     try:
         folder, mine = _save_id._saves_folder(), f"{_save_id.get_current_save_id()}.save".lower()
-        since = _taken_at.get(_hex(tex))
+        since = _taken_at.get((_load_number(), _hex(tex)))
         paths = []
         for fn in os.listdir(folder):
             if fn.lower().endswith(".save"):
@@ -206,6 +267,9 @@ def image(tex):
                 return data
         except Exception:
             pass
+    if "~" in _hex(tex):
+        _log(f"photo {_hex(tex)}: the kept picture is gone")
+        return None                # the game's id belongs to a newer photo
     for source, fn in (("game", _from_game), ("save file", _from_save_file)):
         data = fn(tex)
         if data:
@@ -321,6 +385,10 @@ def _looks(si, age):
     return f"{word} {'man' if male else 'woman'}".strip()
 
 
+def _a(looks):
+    return ("an " if looks[:1] in "aeiou" else "a ") + looks
+
+
 def _household_ids(si):
     try:
         return {str(m.sim_id) for m in si.household.sim_info_gen()}
@@ -329,18 +397,24 @@ def _household_ids(si):
 
 
 def knows(viewer_si, sim_id):
-    """Has this viewer met that sim? Themselves, their household, family,
-    or anyone they have a relationship or a shared history with."""
-    from . import phone, social
+    """Has this viewer met that sim? Themselves, their household, their own
+    child, or anyone they have a relationship or a shared history with. For
+    a baby or toddler a relationship isn't enough: the game gives relatives
+    one before they've ever seen the child."""
+    from . import phone, sim_context, social
     sim_id, me = str(sim_id), str(viewer_si.sim_id)
     if sim_id == me or sim_id in _household_ids(viewer_si):
         return True
-    try:
-        if sim_id in social._network_ids(viewer_si):
-            return True
-    except Exception:
-        pass
-    return bool(phone._have_clearly_met(sim_id, me) or phone._have_clearly_met(me, sim_id))
+    if _own_child(viewer_si, sim_id) or phone._have_clearly_met(sim_id, me) or phone._have_clearly_met(me, sim_id) \
+            or sim_context.has_met_in_person(viewer_si, sim_id):
+        return True
+    if _age_key(_sim(sim_id)) in ("BABY", "INFANT", "TODDLER"):
+        return False
+    # The network lists everyone in the PLAYED household for any viewer,
+    # with empty fields when the two have no relationship.
+    return any(str(e.get("sim_id")) == sim_id and (not e.get("in_household") or e.get("status")
+                                                   or e.get("friendship") or e.get("romance"))
+               for e in social._network(viewer_si))
 
 
 def _own_child(parent_si, sim_id):
@@ -390,11 +464,11 @@ def facts_for(tex, sender_si, viewer_si):
         elif knows(viewer_si, sid):
             lines.append(f"- {name} ({looks}), who {viewer} knows")
         elif _own_child(sender_si, sid):
-            lines.append(f"- a {looks} {viewer} hasn't met: {sender}'s own child. If {viewer} didn't know about "
+            lines.append(f"- {_a(looks)} {viewer} hasn't met: {sender}'s own child. If {viewer} didn't know about "
                          f"the child, this photo is how they find out. {viewer} doesn't know the name unless "
-                         f"{sender} says it.")
+                         f"{sender} says it or already told them.")
         else:
-            lines.append(f"- a {looks} {viewer} has never met and can't name")
+            lines.append(f"- {_a(looks)} {viewer} has never met and can't name")
     when = _when(tex)
     if when and when not in ("just now", "a few hours ago", "earlier today"):
         lines.append(f"- Taken {when}.")
@@ -417,11 +491,62 @@ def facts_for_crowd(tex, poster_si, viewers):
             lines.append(f"- In it: {name}, the poster ({looks})")
             continue
         who = [_name(v) for v in viewers if knows(v, sid)]
-        tail = f"known by {', '.join(who)}; to everyone else, just a {looks} they can't name" if who \
-            else f"none of the commenters have met them, so nobody uses the name; to them it's a {looks}"
         child = f", {getattr(poster_si, 'first_name', '?')}'s own child" if _own_child(poster_si, sid) else ""
-        lines.append(f"- In it: {name} ({looks}{child}), {tail}")
+        if who:
+            lines.append(f"- In it: {name} ({looks}{child}), known by {', '.join(who)}; to everyone else, just "
+                         f"{_a(looks)} they can't name")
+        else:
+            lines.append(f"- In it: {_a(looks)}{child} none of the commenters have met or can name")
     return "\n".join(lines)
+
+
+def name_hider(tex, sender_si, viewers, heard=""):
+    """A function that takes the names of sims in the photo whom no viewer
+    has met out of the rest of the prompt (the sender's household list and
+    recent news name them). A name already in `heard`, what these two said
+    to each other before, stays."""
+    taken = {getattr(s, "first_name", "") for s in [sender_si] + list(viewers)}
+    swaps = []
+    for sid, name, age in _subjects(tex) or ():
+        first = name.split(" ")[0]
+        if not first or name == "someone" or sid == str(sender_si.sim_id) or any(knows(v, sid) for v in viewers) \
+                or re.search(rf"\b{re.escape(first)}\b", heard or ""):
+            continue
+        label = f"[the {_looks(_sim(sid), age)} in the photo]"
+        swaps.append((re.compile(rf"\b{re.escape(name)}\b"), label))
+        if first not in taken:
+            # Not when a surname follows: that's a different sim.
+            swaps.append((re.compile(rf"\b{re.escape(first)}\b(?! [A-Z])"), label))
+
+    def hide(text):
+        for pattern, label in swaps:
+            text = pattern.sub(lambda _m: label, text or "")
+        return text
+    return hide
+
+
+def _from_latest_birth(tex, parent_si, child_id, siblings):
+    """Baby news is kept on the parent's LATEST birth. A photo of an older
+    baby, or one taken before that birth, says nothing about it."""
+    from . import milestones
+
+    def age(si):
+        ap = getattr(si, "age_progress", None)
+        try:
+            return _age_key(si) == "INFANT", float(ap() if callable(ap) else ap)
+        except Exception:
+            return _age_key(si) == "INFANT", 0.0
+    mine = age(_sim(child_id))
+    for other in siblings:
+        o = age(_sim(other))
+        if o[0] < mine[0] or (o[0] == mine[0] and o[1] < mine[1] - 0.5):
+            return False
+    taken, now = (get(tex) or {}).get("ticks"), milestones._now_sim_ticks()
+    if taken is None or now is None:
+        return False
+    since = milestones.days_since_milestone(parent_si.sim_id, "pregnancy_end")
+    # The birth can be noted a little after the baby arrives.
+    return since is None or (now - taken) / float(milestones._TICKS_PER_DAY) <= since + 0.25
 
 
 def note_seen(tex, sender_si, viewer_si):
@@ -429,9 +554,10 @@ def note_seen(tex, sender_si, viewer_si):
     knows. Same record a birth announcement makes."""
     try:
         from . import milestones
-        young = milestones._young_child_ids(sender_si) or set()
+        young = {int(y) for y in milestones._young_child_ids(sender_si) or () if y is not None}
         for sid, _n, age in _subjects(tex) or ():
-            if age in ("BABY", "INFANT") and int(sid) in {int(y) for y in young if y is not None}:
+            if age in ("BABY", "INFANT") and int(sid) in young \
+                    and _from_latest_birth(tex, sender_si, int(sid), young - {int(sid)}):
                 milestones.record_told(sender_si.sim_id, sender_si.sim_id, viewer_si.sim_id, how="photo")
                 return True
     except Exception as e:
@@ -475,19 +601,37 @@ def with_caption(desc, caption):
 # The hook
 # ---------------------------------------------------------------------------
 
+def _swapped_photographer():
+    """Some photo interactions name another sim as the photographer, and
+    the game puts the photo in THAT sim's inventory
+    (crafting/photography_loots.RotateTargetPhotoLoot)."""
+    try:
+        import services
+        for loot in services.get_photography_service().get_loots_for_photo():
+            if loot._AUTO_FACTORY.FACTORY_TYPE.__name__ == "RotateTargetPhotoLoot":
+                return loot.photographer.sim_info
+    except Exception:
+        pass
+    return None
+
+
 def _on_photo(args):
     """args: create_photo_from_photo_data's own, in order (after cls)."""
+    tex, reference = getattr(args[5], "instance", None), False
     mode, photographer_id, targets, key, si = args[0], args[2], args[4], args[5], args[10]
     try:
         from crafting.photography_enums import CameraMode
-        if CameraMode.is_for_reference(mode):
-            return                 # a reference for a painting, not a photo
+        reference = CameraMode.is_for_reference(mode)
         selfie = mode in (CameraMode.SELFIE_PHOTO, CameraMode.TWO_SIM_SELFIE_PHOTO)
     except Exception:
         selfie = "SELFIE" in str(mode)
-    if si is None:
-        si = _sim(photographer_id)
-    tex = getattr(key, "instance", None)
+    if reference:                  # for a painting, not a photo; it uses up an id all the same
+        with _lock:
+            data = _load() if tex else None
+            if data is not None and _set_aside(data, _hex(tex)):
+                _save(data)
+        return
+    si = _swapped_photographer() or si or _sim(photographer_id)
     if si is None or not tex:
         return
     ids = ([si.sim_id] if selfie else []) + [t for t in (targets or ()) if t]
@@ -496,16 +640,19 @@ def _on_photo(args):
         s = _sim(i)
         if s is not None:
             subjects[str(i)] = {"name": _name(s), "age": _age_key(s)}
-    _taken_at[_hex(tex)] = time.time() - 2
+    load = _load_number()
+    _taken_at[(load, _hex(tex))] = time.time() - 2
+    _given_key[(load, _hex(tex))] = key
     from . import milestones
     with _lock:
         data = _load()
         if data is not None:
+            _set_aside(data, _hex(tex))
             data["photos"][_hex(tex)] = {"by": str(si.sim_id), "subjects": subjects, "selfie": selfie,
                                          "ticks": milestones._now_sim_ticks(), "desc": None}
             _save(data)
-        first = not _new.get(si.sim_id)
-        _new.setdefault(si.sim_id, []).append(_hex(tex))
+        first = not _new.get((load, si.sim_id))
+        _new.setdefault((load, si.sim_id), []).append(_hex(tex))
     _log(f"photo {_hex(tex)} by {_name(si)}: {[s['name'] for s in subjects.values()]}")
     if first:
         from . import social
@@ -620,7 +767,7 @@ def _can_text(si):
 def _offer(si):
     """After photo mode closes: Text it / Post it / Not now."""
     with _lock:
-        taken = _new.pop(si.sim_id, [])
+        taken = _new.pop((_load_number(), si.sim_id), [])
     if not taken or not config.get_photo_popup() or not config.is_configured() \
             or _save_id.get_current_save_id() is None or not _can_text(si):
         return
@@ -665,15 +812,19 @@ def _choose_action(si, tex, obj):
 def _ready(si, tex, then):
     """Check that the picture can be read and the model can see it, off the
     game's thread, before the player writes anything."""
+    began = session()
+
     def _work():
         from . import notifications
         try:
             data = image(tex)
+            problem = vision_problem() if data is not None else None
+            if switched(began):
+                return
             if data is None:
                 notifications.show("Llamafone", "This photo can't be read until the game saves it. Save your game, "
                                                 "then open Llamafone > Photos to text or post it.")
                 return
-            problem = vision_problem()
             if problem:
                 notifications.show("Llamafone", problem)
                 return

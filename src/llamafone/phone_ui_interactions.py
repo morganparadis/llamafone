@@ -2347,7 +2347,7 @@ def _show_int_input(anchor_sim, setting):
                     new_val = int(raw)
                 except Exception:
                     notifications.show_error(
-                        f"'{raw}' isn't a number. {setting['label']} unchanged."
+                        f"'{raw}' isn't a number. Nothing changed: {_format_value(setting)}."
                     )
                     _reopen_home_for(anchor_sim, setting)
                     return

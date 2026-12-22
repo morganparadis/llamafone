@@ -81,6 +81,19 @@ SENT.clear(); run("--model", "m2", "--pick", "photo", "--runs", "1", "--send")
 chk("another model, one picked recording", sorted(s[1] for s in SENT) == ["m1", "m2"])
 api._call_claude = lambda *a: (None, "overloaded")
 out = run("--model", "m2", "--runs", "1", "--send")[1]; chk("errors are counted, not hidden", "0 replies, 2 errors" in out, out)
+
+# Token counts, read from each provider's own answer format.
+run_real, ANSWER = api.subprocess.run, [""]
+api.subprocess.run = lambda *a, **k: types.SimpleNamespace(returncode=0, stdout=ANSWER[0], stderr="")
+def usage(answer): ANSWER[0] = json.dumps(answer); api._curl("http://x", {}, "{}"); return api.last_usage()
+want = {"input": 100, "cache_read": 60, "cache_write": 0, "output": 9}
+chk("tokens: Claude (cached part counted separately)", usage({"usage": {"input_tokens": 40, "cache_read_input_tokens": 60, "cache_creation_input_tokens": 0, "output_tokens": 9}}) == want, api.last_usage())
+chk("tokens: OpenAI format", usage({"usage": {"prompt_tokens": 100, "completion_tokens": 9, "prompt_tokens_details": {"cached_tokens": 60}}}) == want, api.last_usage())
+chk("tokens: Gemini, thinking included", usage({"usageMetadata": {"promptTokenCount": 100, "cachedContentTokenCount": 60, "candidatesTokenCount": 4, "thoughtsTokenCount": 5}}) == want, api.last_usage())
+chk("tokens: Ollama", usage({"prompt_eval_count": 100, "eval_count": 9}) == dict(want, cache_read=0), api.last_usage())
+chk("tokens: an answer without counts, or not JSON", usage({"error": "x"}) is None and (ANSWER.__setitem__(0, "<html>"), api._curl("http://x", {}, "{}"), api.last_usage())[2] is None)
+api.subprocess.run = run_real
+chk("report line shows tokens and time", "average 100 tokens in (60 from cache), 9 out, 2.0s" in replay.stats([{"text": "hey", "seconds": 2.0, "usage": want}]), replay.stats([{"text": "hey", "seconds": 2.0, "usage": want}]))
 real = replay.current_templates()
 chk("finds the real templates", {"llamafone.phone._CALL_SYSTEM", "llamafone.phone._TEXT_SYSTEM", "llamafone.social._COMMENTS_SYSTEM"} <= set(real), sorted(real))
 print("RESULT: ALL PASS" if not fails else f"RESULT: {len(fails)} FAIL: {fails}")

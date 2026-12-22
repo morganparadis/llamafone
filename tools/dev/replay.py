@@ -31,6 +31,7 @@ import os
 import re
 import string
 import sys
+import time
 import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -148,6 +149,7 @@ def mod():
 
 def send(api, config, rec, req):
     provider = rec["provider"]
+    started = time.time()
     where = {"ollama": config.get_ollama_endpoint, "lmstudio": config.get_lmstudio_endpoint}.get(provider, config.get_api_key)()
     try:
         text, err = getattr(api, f"_call_{provider}")(where, req["model"], rec["max_tokens"], req["system"],
@@ -156,7 +158,7 @@ def send(api, config, rec, req):
         text, err = None, f"{type(e).__name__}: {e}"
     if err or not (text or "").strip():
         return {"error": str(err or "empty reply")}
-    return {"text": api._strip_emojis(text)}
+    return {"text": api._strip_emojis(text), "seconds": time.time() - started, "usage": api.last_usage()}
 
 
 def stats(replies):
@@ -164,9 +166,16 @@ def stats(replies):
     n = len(good)
     if not n:
         return f"0 replies, {len(replies)} errors"
+    timed = [r for r in replies if "text" in r and r.get("usage")]
+    cost = ""
+    if timed:
+        avg = lambda f: sum(map(f, timed)) / len(timed)
+        cost = (f"; average {avg(lambda r: r['usage']['input']):,.0f} tokens in "
+                f"({avg(lambda r: r['usage']['cache_read']):,.0f} from cache), "
+                f"{avg(lambda r: r['usage']['output']):,.0f} out, {avg(lambda r: r['seconds']):.1f}s")
     has = lambda tag: sum(bool(re.search(rf"^\W*{tag}\W*:", t, re.M | re.I)) for t in good)
     return (f"{n} replies, {len(replies) - n} errors; average {sum(map(len, good)) // n} characters; "
-            f"MOOD in {has('MOOD')}; CORE_MEMORY in {has('CORE.MEMORY')}")
+            f"MOOD in {has('MOOD')}; CORE_MEMORY in {has('CORE.MEMORY')}{cost}")
 
 
 def report(rows, title):

@@ -156,7 +156,8 @@ def _record(system, messages, model, provider, max_tokens, reply, error, seconds
         with open(os.path.join(folder, f"{stamp}.json"), "w", encoding="utf-8") as f:
             json.dump({"recorded": stamp, "version": MOD_VERSION, "templates": tname, "provider": provider,
                        "model": model, "max_tokens": max_tokens, "system": system, "messages": kept,
-                       "reply": reply, "error": error, "seconds": round(seconds, 1)}, f, indent=1, ensure_ascii=False)
+                       "reply": reply, "error": error, "seconds": round(seconds, 1),
+                       "usage": last_usage()}, f, indent=1, ensure_ascii=False)
     except Exception:
         pass
 
@@ -184,6 +185,33 @@ _LOCAL_TIMEOUT = 300
 # Curl wrapper -- hides the terminal window on Windows so the player doesn't
 # see a black box flash every time the mod calls an API.
 # ---------------------------------------------------------------------------
+
+_last_answer = threading.local()   # the raw answer to this thread's latest request, for last_usage()
+
+
+def last_usage():
+    """Development only (the recorder and tools/dev/replay.py): the token
+    counts in this thread's latest answer, or None. `input` includes the
+    cached part; `output` includes thinking."""
+    try:
+        d = json.loads(_last_answer.body)
+        if "usageMetadata" in d:    # Gemini
+            u = d["usageMetadata"]
+            return {"input": u.get("promptTokenCount", 0), "cache_read": u.get("cachedContentTokenCount", 0),
+                    "cache_write": 0, "output": u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0)}
+        if "eval_count" in d:       # Ollama
+            return {"input": d.get("prompt_eval_count", 0), "cache_read": 0, "cache_write": 0, "output": d["eval_count"]}
+        u = d["usage"]
+        if "input_tokens" in u:     # Claude counts the cached parts separately
+            read, wrote = u.get("cache_read_input_tokens") or 0, u.get("cache_creation_input_tokens") or 0
+            return {"input": u["input_tokens"] + read + wrote, "cache_read": read, "cache_write": wrote,
+                    "output": u.get("output_tokens", 0)}
+        cached = u.get("prompt_tokens_details") or {}
+        return {"input": u.get("prompt_tokens", 0), "cache_read": cached.get("cached_tokens") or 0,
+                "cache_write": cached.get("cache_write_tokens") or 0, "output": u.get("completion_tokens", 0)}
+    except Exception:
+        return None
+
 
 def _curl(url, headers, body_json, timeout=60, method="POST"):
     """Run curl, return (stdout, error, returncode). On success error
@@ -215,6 +243,7 @@ def _curl(url, headers, body_json, timeout=60, method="POST"):
     if body_json is not None:
         args += ["--data-binary", "@-"]
     args += [url]
+    _last_answer.body = ""
     try:
         result = subprocess.run(
             args, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
@@ -230,6 +259,7 @@ def _curl(url, headers, body_json, timeout=60, method="POST"):
     if result.returncode != 0:
         err = result.stderr.strip() or f"curl exited with code {result.returncode}"
         return result.stdout, f"Network error: {err}", result.returncode
+    _last_answer.body = result.stdout
     return result.stdout, None, 0
 
 

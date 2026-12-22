@@ -2120,7 +2120,7 @@ def generate_npc_post(callback=None, author_si=None, viewer_si=None, output=None
         name = _name(author_si)
         blocks = []
         try:
-            blocks.append(phone._describe_relationship(contact, recipient=viewer_si))
+            blocks.append(phone._describe_relationship(contact, recipient=viewer_si, private=False))
         except Exception:
             blocks.append(f"=== {name} ===\n{_sim_brief(author_si)}")
         ctx = _context_line()
@@ -2214,7 +2214,7 @@ def respond_in_thread(post_id, target_si, player_si, player_text):
     blocks = []
     contact = _contact_entry(player_si, target_si)
     try:
-        blocks.append(phone._describe_relationship(contact, recipient=player_si))
+        blocks.append(phone._describe_relationship(contact, recipient=player_si, private=False))
     except Exception:
         blocks.append(f"=== {name} ===\n{_sim_brief(target_si)}")
     who = "(the player's own post)" if post.get("is_player") and post.get("author_id") == str(player_si.sim_id) \

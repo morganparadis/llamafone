@@ -120,7 +120,7 @@ mod("phone", _is_phone_eligible=lambda si: str(si.age).replace("Age.", "") in EL
     _get_family_relationship=lambda si, e, recipient=None: "Brother" if si is L else None,
     _friendship_label=lambda s: None if s is None else ("best friends" if s > 70 else "dislike each other" if s < 0 else "friends"),
     _romance_label=lambda s: None, _season_context=lambda: "[SEASON: Spring]", _time_context=lambda: "[TIME: evening]",
-    _track_timer=lambda t: None, _describe_relationship=lambda c, recipient=None: f"=== Character: {c['name']} ===",
+    _track_timer=lambda t: None, _describe_relationship=lambda c, recipient=None, private=True: f"=== Character: {c['name']} ===",
     _apply_mood_from_text=lambda text, **k: text.split("\nMOOD:")[0],
     _pick_recipient_and_contact=lambda: (F, {"sim_info": L, "sim_id": 2, "name": "Luca Woodruff"}),
     _eligible_recipients=lambda: [F],

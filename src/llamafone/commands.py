@@ -147,6 +147,8 @@ try:
             out("[Llamafone] " + _sid.AUTOSAVE_NOTICE)
         elif reason == "unidentified":
             out("[Llamafone] " + _sid.UNIDENTIFIED_NOTICE)
+        elif reason == "blank":
+            out("[Llamafone] " + _sid.BLANK_NOTICE)
         out(f"  save's slot record (preferred_manual_slot_id): {_sid._get_preferred_slot_id_int()}")
         out("")
         out(f"[Llamafone] All Llamafone save-data folders:")

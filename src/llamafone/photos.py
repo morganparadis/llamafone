@@ -799,7 +799,7 @@ def open_photos(si):
     """The Photos tile: every photo in this sim's inventory."""
     from . import notifications
     if _save_id.get_current_save_id() is None:
-        notifications.show("Llamafone", "Llamafone is off for this save until you save it once.")
+        notifications.show("Llamafone", _save_id.off_notice())
         return
     photos = inventory(si)
     if not photos:

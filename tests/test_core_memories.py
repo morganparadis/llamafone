@@ -17,6 +17,7 @@ SAVE = ["Slot"]
 sid = types.ModuleType("llamafone.save_id")
 sid.data_path = lambda n: os.path.join(DATA, n) if SAVE[0] else None
 sid.get_current_save_id = lambda: SAVE[0]
+sid.off_notice = lambda: "Llamafone is off for this save until you save it once."
 sys.modules["llamafone.save_id"] = sid; pkg.save_id = sid
 POP = []
 nt = types.ModuleType("llamafone.notifications"); nt.show = lambda t, b, **k: POP.append((t, b))

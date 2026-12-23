@@ -58,6 +58,36 @@ def _slot_id_is_sentinel(slot_id):
         return False
 
 
+_seen_loaded = None   # weakref to the persistence service we've seen with a save in it
+
+
+def _persistence():
+    """The game's persistence service, or None until it holds a loaded save.
+
+    NEVER read the save record before that. The game fills it from outside
+    Python; when Llamafone read it first (at the main menu), the game was
+    left with a blank record: no slot, no name, and no relationships for
+    anyone, which the next save then wrote to disk. Seen 2026-10-12 and
+    2026-12-22: both loads with an early read broke, none without one did.
+    The game makes the zone after it has read the record itself, so a zone
+    means it's safe; after that, so are zone-less moments like travel."""
+    global _seen_loaded
+    try:
+        import services
+        if services.current_zone() is None:
+            # The plain module variable: get_persistence_service() would
+            # create the service if it isn't there yet.
+            svc = getattr(services, "_persistence_service", None)
+            return svc if svc is not None and _seen_loaded is not None and _seen_loaded() is svc else None
+        svc = services.get_persistence_service()
+        if svc is not None and (_seen_loaded is None or _seen_loaded() is not svc):
+            import weakref
+            _seen_loaded = weakref.ref(svc)
+        return svc
+    except Exception:
+        return None
+
+
 def _get_current_slot_id_int():
     """Resolve the loaded save's slot id as a Python int, or None when
     no save is loaded.
@@ -76,35 +106,26 @@ def _get_current_slot_id_int():
 
     # Path 1: persistence service's save_slot proto (the canonical
     # source; works most of the time, misses the transient windows).
-    svc = None
-    for accessor_name in ("get_persistence_service", "persistence_service"):
-        accessor = getattr(services, accessor_name, None)
-        if accessor is None:
-            continue
-        try:
-            svc = accessor()
-            if svc is not None:
-                break
-        except Exception:
-            continue
-    if svc is not None:
-        try:
-            slot = svc.get_save_slot_proto_buff()
-            if slot is not None:
-                slot_id_raw = getattr(slot, "slot_id", None)
-                try:
-                    slot_id = int(slot_id_raw) if slot_id_raw is not None else None
-                except (TypeError, ValueError):
-                    slot_id = None
-                if not _slot_id_is_sentinel(slot_id):
-                    return slot_id
-                # Sentinel or missing -- fall through to zone.
-                if slot_id != _LAST_LOGGED_SLOT_ID_MISS[0]:
-                    _log(f"persistence_service returned sentinel/missing slot_id={slot_id_raw!r}; "
-                         "trying zone fallback")
-                    _LAST_LOGGED_SLOT_ID_MISS[0] = slot_id
-        except Exception:
-            pass
+    svc = _persistence()
+    if svc is None:
+        return None   # no save loaded yet: nothing below may run either
+    try:
+        slot = svc.get_save_slot_proto_buff()
+        if slot is not None:
+            slot_id_raw = getattr(slot, "slot_id", None)
+            try:
+                slot_id = int(slot_id_raw) if slot_id_raw is not None else None
+            except (TypeError, ValueError):
+                slot_id = None
+            if not _slot_id_is_sentinel(slot_id):
+                return slot_id
+            # Sentinel or missing -- fall through to zone.
+            if slot_id != _LAST_LOGGED_SLOT_ID_MISS[0]:
+                _log(f"persistence_service returned sentinel/missing slot_id={slot_id_raw!r}; "
+                     "trying zone fallback")
+                _LAST_LOGGED_SLOT_ID_MISS[0] = slot_id
+    except Exception:
+        pass
 
     # Path 2: current zone's save_slot_id (populated during gameplay
     # even when the persistence service's proto is transiently empty).
@@ -176,8 +197,7 @@ def _get_preferred_slot_id_int():
     the save (SaveSlotData.preferred_manual_slot_id), or None if unset or
     a sentinel."""
     try:
-        import services
-        svc = services.get_persistence_service()
+        svc = _persistence()
         if svc is None:
             return None
         slot = svc.get_save_slot_proto_buff()
@@ -220,16 +240,7 @@ def _log_resolution_failure_once():
     info = {}
     try:
         import services
-        svc = None
-        for accessor_name in ("get_persistence_service", "persistence_service"):
-            accessor = getattr(services, accessor_name, None)
-            if accessor:
-                try:
-                    svc = accessor()
-                    if svc is not None:
-                        break
-                except Exception:
-                    continue
+        svc = _persistence()
         if svc is not None:
             try:
                 slot = svc.get_save_slot_proto_buff()
@@ -336,8 +347,10 @@ def get_current_save_id():
 
 
 def dormant_reason():
-    """'autosave' / 'unidentified' when a game is loaded but the mod can't
-    know its slot; None when resolved or at the main menu."""
+    """'autosave' / 'unidentified' / 'blank' when a game is loaded but the
+    mod can't know its slot; None when resolved or at the main menu. 'blank':
+    the record has no slot and no name. That's a brand-new game, or a save
+    that didn't load properly and must not be saved."""
     if get_current_save_id() is not None:
         return None
     try:
@@ -346,6 +359,8 @@ def dormant_reason():
             return None
     except Exception:
         return None
+    if not (_get_current_slot_name() or "").strip():
+        return "blank"
     return "autosave" if _current_slot_is_autosave() else "unidentified"
 
 
@@ -373,8 +388,7 @@ def _get_current_slot_name():
     labels). Returns "" when unavailable. Never used for identity -- only
     for the folder suffix so users can spot the right folder in Explorer."""
     try:
-        import services
-        svc = services.get_persistence_service()
+        svc = _persistence()
         if svc is None:
             return ""
         slot = svc.get_save_slot_proto_buff()
@@ -563,6 +577,17 @@ UNIDENTIFIED_NOTICE = (
     "slot (this happens with saves last written by an older game patch). "
     "Texts, calls, and memory are OFF until you save the game once."
 )
+BLANK_NOTICE = (
+    "New game? Save it once to turn Llamafone on.\n\n"
+    "If you loaded an existing save, DON'T SAVE. The game didn't load it "
+    "properly, and relationships may be missing. Quit without saving, restart "
+    "the game, and load it again."
+)
+
+
+def off_notice():
+    """Why Llamafone is off for this save, for the phone's own screens."""
+    return BLANK_NOTICE if dormant_reason() == "blank" else "Llamafone is off for this save until you save it once."
 
 
 def _show_dormant_notice():
@@ -571,7 +596,9 @@ def _show_dormant_notice():
         if reason is None:
             return
         from . import notifications
-        if reason == "autosave":
+        if reason == "blank":
+            notifications.show("Llamafone is off: check your save", BLANK_NOTICE)
+        elif reason == "autosave":
             notifications.show("Llamafone: unknown Autosave", AUTOSAVE_NOTICE)
         else:
             notifications.show("Llamafone: save to enable", UNIDENTIFIED_NOTICE)

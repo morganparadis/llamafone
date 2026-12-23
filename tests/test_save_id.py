@@ -184,6 +184,15 @@ check("generator yields", out, ["saving"]); check("generator returns", result, "
 check("'on' notice", NOTES, ["Llamafone is on"])
 check("now resolves", sid.get_current_save_id(), "Slot_00000020")
 
+print("6b. blank record: a new game, or a save that didn't load -> never told to just save")
+fresh(); load(0, "", HF, pref=None)
+check("reason", sid.dormant_reason(), "blank")
+NOTES.clear(); sid._show_dormant_notice()
+check("notice", NOTES, ["Llamafone is off: check your save"])
+check("the phone's screens say it too", "DON'T SAVE" in sid.off_notice(), True)
+fresh(); load(0, "Old Save", 999, pref=None)
+check("an old save still says to save once", "save it once" in sid.off_notice(), True)
+
 print("7. old Autosave without record -> dormant with Autosave notice")
 fresh(); load(0, "Autosave", HF, pref=None)
 check("dormant", sid.get_current_save_id(), None)

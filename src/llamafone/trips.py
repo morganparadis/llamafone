@@ -122,8 +122,7 @@ def _kind_of(group):
 
 def _lot_name(zone_id):
     try:
-        import services
-        proto = services.get_persistence_service().get_zone_proto_buff(zone_id)
+        proto = _save_id._persistence().get_zone_proto_buff(zone_id)
         name = getattr(proto, "name", "") if proto is not None else ""
         return str(name).strip() or None
     except Exception:

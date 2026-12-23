@@ -1438,8 +1438,7 @@ def player_post(poster_si, text, audience="friends", output=None, photo=None):
     audience = "public" if str(audience).lower().startswith("pub") else "friends"
     post = _add_post(poster_si, text, audience, is_player=True, photo=photo)
     if post is None:
-        notifications.show("Llamafone", "Llamafone is off for this save, so the post wasn't saved. "
-                                        "Save the game once to turn it on.", output=output)
+        notifications.show("Llamafone", "The post wasn't saved. " + _save_id.off_notice(), output=output)
         return None
     _log(f"player post {post['id']} by {post['author_name']} ({audience}): {_snippet(_shown(post))}")
     notifications.show(
@@ -2438,7 +2437,7 @@ def start_post_flow(poster_si):
         notifications.show("Llamafone", "Llamagram is turned off (social_enabled in llamafone.cfg).")
         return
     if _save_id.get_current_save_id() is None:
-        notifications.show("Llamafone", "Llamafone is off for this save until you save it once.")
+        notifications.show("Llamafone", _save_id.off_notice())
         return
 
     def _on_text(text):
@@ -2494,7 +2493,7 @@ def open_inbox(anchor_si):
         return
     data = _load()
     if data is None:
-        notifications.show("Llamafone", "Llamafone is off for this save until you save it once.")
+        notifications.show("Llamafone", _save_id.off_notice())
         return
     # This sim's notifications only -- each household member has their own
     # feed (Francesca's comments were showing up on Aksel's).

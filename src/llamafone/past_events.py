@@ -257,8 +257,7 @@ def _place_of(zone_id):
         return {}
     place = {"zone_id": int(zone_id)}
     try:
-        import services
-        proto = services.get_persistence_service().get_zone_proto_buff(zone_id)
+        proto = _save_id._persistence().get_zone_proto_buff(zone_id)
         lot = str(getattr(proto, "name", "") or "").strip() if proto is not None else ""
         if lot:
             place["lot"] = lot

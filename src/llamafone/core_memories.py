@@ -705,7 +705,7 @@ def open_list(anchor_si, contact_si, on_back=None):
         return
     if _load() is None:
         # No save identified, or its file can't be read.
-        notifications.show("Llamafone", "Llamafone is off for this save until you save it once." if current_save() is None
+        notifications.show("Llamafone", _save_id.off_notice() if current_save() is None
                            else "Couldn't read this save's core memories (CoreMemories.json). Nothing was changed.")
         back()
         return

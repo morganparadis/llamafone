@@ -78,7 +78,8 @@ def data_path(fn):
     return os.path.join(d, fn)
 
 
-mod("save_id", get_current_save_id=lambda: STATE["save"], data_path=data_path)
+mod("save_id", get_current_save_id=lambda: STATE["save"], data_path=data_path,
+    off_notice=lambda: "Llamafone is off for this save until you save it once.")
 mod("config", get_social_enabled=lambda: True, get_language=lambda: "English", get_social_npc_post_weight=lambda: 25)
 
 

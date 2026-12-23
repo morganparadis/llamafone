@@ -1314,7 +1314,7 @@ section > p { max-width: 780px; margin-left: auto; margin-right: auto; }
   padding: 0;
   margin: 2.5rem 0 1.5rem;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
   gap: 1.25rem;
 }
 

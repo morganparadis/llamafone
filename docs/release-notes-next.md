@@ -32,7 +32,7 @@ Sims bring up your Llamagram posts far less often, and stop talking about being 
 - **Replies stay in their own save.** If you loaded a different save while a reply was on its way, it could land in the new one.
 - **Romance counts.** The AI was always told romance was zero, so sims could miss that they were dating or had a crush.
 - **Feelings belong to the right sim.** One-sided feelings, like who is furious with whom, were told the wrong way around.
-- **Family and birth news.** Your current spouse is always your spouse, parents and children are read from the game's family tree even if a child ends up older than their parent, and a housemate's baby no longer gets mixed into someone else's birth news.
+- **Family and birth news.** A friend's kid who looks up to your sim no longer texts them "hi mom." Your current spouse is always your spouse, parents and children are read from the game's family tree even if a child ends up older than their parent, and a housemate's baby no longer gets mixed into someone else's birth news.
 
 **Install:** download `Llamafone_v4.0.0.zip` and put `Llamafone.ts4script` and `Llamafone.package` in your Mods folder, replacing the old ones. Your `llamafone.cfg` and API key stay as they are.
 

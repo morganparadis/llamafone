@@ -80,6 +80,15 @@ _ages = cleo.age, ada.age
 cleo.age, ada.age = ada.age, cleo.age
 chk("a child who's older than their parent is still the child", (kid(cleo, {}, recipient=ada), kid(ada, {}, recipient=cleo)) == ("Daughter", "Mother"), (kid(cleo, {}, recipient=ada), kid(ada, {}, recipient=cleo)))
 cleo.age, ada.age = _ages
+fay, bits = g.sim("Fay Stone"), lambda *n: [simgame._named(x) for x in n]
+for b, want in (("sentimentBit_Actor_AdoringTo_Target_LT_ChildhoodSentiment_GrownUpsCool", None), ("sentimentBit_Actor_EnamoredBy_Target_LT_Family_InLaw", None),
+                ("relbit_Pregnancy_Birthparent", None), ("family_Target_IsSonOrDaughterOf_Actor", "Daughter"), ("familyRelationshipBitsAcquired_Target_IsChildOf_Actor_NeutralRel_LowAuth", "Daughter"),
+                ("family_Target_IsStepchildOf_Actor", "Daughter"), ("family_Target_IsCousinOf_Actor", "Cousin"), ("family_Target_IsParentInLawOf_Actor", "Mother-in-law"), ("romantic-Married", "Wife")):
+    _was, fay.age = fay.age, simgame.Enum({"text": "Age.CHILD", "value": 4})
+    _tr, ada.relationship_tracker = ada.relationship_tracker, types.SimpleNamespace(get_all_bits=lambda _i, b=b: bits("friendship-good_friends", b))
+    got_ = kid(fay, {}, recipient=ada)
+    fay.age, ada.relationship_tracker = _was, _tr
+    chk(f"family or not: {b}", got_ == want, got_)
 chk("work", ctx.get_sim_work_status(ada) == "scheduled for work right now", ctx.get_sim_work_status(ada))
 chk("contacts have scores", {c["name"]: c["friendship"] for c in g.contacts(ada)}.get("Eli Stone") == 40, g.contacts(ada))
 again = json.loads(json.dumps(capture.Capture().world()))

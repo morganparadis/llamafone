@@ -7,6 +7,7 @@ Texts show as phone dialogs with buzz.
 Players can reply with llama.reply <message> to continue the conversation.
 """
 import random
+import re
 import threading
 
 from . import api_client, sim_context, config, journal, notifications, moodlets, events, interactions, past_events, group_texts, contact_prefs, core_memories, visits
@@ -2192,6 +2193,26 @@ def _describe_recipient(recipient_sim, contact=None, cold=False):
     return "\n".join(parts)
 
 
+_FAMILY_BIT = re.compile(r"famil|is_?[a-z_]+_?of(_|$)|^romantic|(^|_)(married|spouse)", re.IGNORECASE)
+_NOT_FAMILY_BIT = re.compile(r"sentiment|childhood|pregnan|birth_?parent", re.IGNORECASE)
+
+
+def _family_bit_names(bits):
+    """The names, in lower case, of the bits that really say two sims are
+    family. Others only sound like it: "..._ChildhoodSentiment_GrownUpsCool"
+    is a neighbor's kid who looks up to someone, and that kid texted them
+    "hi mom"."""
+    names = []
+    for bit in bits or ():
+        try:
+            n = sim_context._get_trait_name(bit).lower()
+        except Exception:
+            continue
+        if _FAMILY_BIT.search(n) and not _NOT_FAMILY_BIT.search(n):
+            names.append(n)
+    return names
+
+
 def _clean_bit_label(bn):
     """Extract a clean human-readable relationship label from a raw bit name.
     Example: 'familyRelationshipBitsAcquired_Sibling_NeutralRel_LowRival' -> 'Sibling'
@@ -3417,13 +3438,8 @@ def _get_family_relationship(other_si, contact, recipient=None):
         rt = main_si.relationship_tracker
         bits = rt.get_all_bits(other_si.sim_id)
         if bits:
-            # Collect all bit names first so we can prioritise
-            bit_names = []
-            for bit in bits:
-                try:
-                    bit_names.append(sim_context._get_trait_name(bit).lower())
-                except Exception:
-                    pass
+            # Collect all bit names first so we can prioritize
+            bit_names = _family_bit_names(bits)
 
             def any_bit(*keywords):
                 return any(any(kw in bn for kw in keywords) for bn in bit_names)
@@ -3499,12 +3515,7 @@ def _get_family_relationship(other_si, contact, recipient=None):
         other_rt = other_si.relationship_tracker
         other_bits = other_rt.get_all_bits(main_si.sim_id)
         if other_bits:
-            other_bit_names = []
-            for bit in other_bits:
-                try:
-                    other_bit_names.append(sim_context._get_trait_name(bit).lower())
-                except Exception:
-                    pass
+            other_bit_names = _family_bit_names(other_bits)
             compact = [bn.replace("_", "").replace("-", "") for bn in other_bit_names]
 
             def other_has_compact(substr):

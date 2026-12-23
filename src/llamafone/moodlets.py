@@ -44,6 +44,8 @@ def extract_mood_tag(text):
     # it must still never reach the player.
     from . import core_memories
     text, _ = core_memories.take_tag(text)
+    from . import visits
+    text, _ = visits.take_tag(text)
 
     lines = text.rstrip().split("\n")
     mood = None

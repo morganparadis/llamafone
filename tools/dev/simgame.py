@@ -457,6 +457,15 @@ class Game:
         svc.active_household = lambda: self.households.get(w["active_household"])
         svc.active_household_id = lambda: w["active_household"]
         svc.current_zone, svc.current_zone_id = (lambda: zone), (lambda: w.get("zone"))
+        self.summoned = []
+        self.zone = zone
+
+        def summon_npcs(sims, purpose, host=None):
+            self.summoned.append(([s.sim_id for s in sims], purpose, getattr(host, "sim_id", None)))
+            for s in sims if self.guests_arrive else ():
+                s.raw["here"] = w.get("zone")
+        self.guests_arrive = True
+        svc.get_current_venue = lambda: types.SimpleNamespace(summon_npcs=summon_npcs)
         svc.client_manager = lambda: types.SimpleNamespace(get_first_client=lambda: client)
         svc.time_service = lambda: types.SimpleNamespace(sim_now=Time(self.ticks))
         svc.game_clock_service = lambda: types.SimpleNamespace(clock_speed=1)
@@ -534,6 +543,9 @@ class Game:
         module("sims")
         module("sims.genealogy_tracker", FamilyRelationshipIndex=types.SimpleNamespace(MOTHER=1, FATHER=2))
         module("world")
+        module("zone", Zone=type("Zone", (), {"is_zone_running": True, "update": lambda self, ticks: ticks}))
+        module("venues")
+        module("venues.venue_constants", NPCSummoningPurpose=types.SimpleNamespace(DEFAULT=0))
 
         def region(z):
             n = (zones.get(z) or {}).get("region")
@@ -558,7 +570,7 @@ class Game:
             self.config._mods_folder_candidates = lambda: [self.mods]
             for name in ("save_id", "config", "notifications", "sim_context", "milestones", "moodlets", "events", "api_client",
                          "phone", "social", "births", "journal", "group_texts", "relationship_impact", "dating", "trips",
-                         "core_memories", "moments", "photos", "messages", "thread_send", "contact_prefs", "phone_ui_interactions"):
+                         "core_memories", "moments", "photos", "messages", "thread_send", "contact_prefs", "phone_ui_interactions", "visits"):
                 if os.path.exists(os.path.join(src, name + ".py")):
                     setattr(self, name, importlib.import_module("llamafone." + name))
         finally:

@@ -130,6 +130,16 @@ Text a photo your sim took, or post it on Llamagram. The AI looks at the actual 
 
 Photos you send or post are also kept in the save's Llamafone folder (`Photos/`), with notes on who's in them (`Photos.json`).
 
+## Come over
+
+Invite someone over by text or call. If they agree to come today, they really show up: soon after, or at the time you settled on ("come by at 7").
+
+- **They decide.** How close you are, their mood, and what they're doing all count. Someone at work comes after their shift.
+- **They can ask, too.** If a sim asks to come over, they come only if you say yes.
+- **They come to where your sim is** when it's time. If your sim is traveling or away, they wait up to six in-game hours, then drop it.
+- **Today only, for now.** "Dinner Friday" is still just talk. Group texts don't bring anyone over yet.
+- Babies, infants, and toddlers don't come by themselves. With **Sims in other worlds** set to **FAR AWAY**, sims from other worlds say they're too far away.
+
 ## Trip memory (v3.8.2)
 
 When your household goes on a vacation or getaway, Llamafone records where, when, and who came along (it reads the game's own travel group; guests staying over at your house don't count).
@@ -469,6 +479,7 @@ src/
     milestones.py               detects & dedups life events (job, marriage, birth, ...), pregnancy visibility, news-spread gating
     births.py                   birth announcements: complete_pregnancy hook, snapshot watcher, household-switch sweep
     social.py                   Llamagram: posts, comment passes, followers / fame, inbox, Feed.json
+    visits.py                   sims who agree to come over: Visits.json, and the game call that brings them
     photos.py                   photos in texts and posts: photo hook, reading the picture, who's in it, Photos.json
     trips.py                    trip memory: travel-group watcher, Trips.json, trip lines in prompts
     core_memories.py            core memories: made from recorded events and big conversations, CoreMemories.json, list / edit screens

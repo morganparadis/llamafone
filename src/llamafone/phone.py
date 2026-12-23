@@ -9,7 +9,7 @@ Players can reply with llama.reply <message> to continue the conversation.
 import random
 import threading
 
-from . import api_client, sim_context, config, journal, notifications, moodlets, events, interactions, past_events, group_texts, contact_prefs, core_memories
+from . import api_client, sim_context, config, journal, notifications, moodlets, events, interactions, past_events, group_texts, contact_prefs, core_memories, visits
 
 
 def _log_error(message):
@@ -4294,6 +4294,7 @@ def generate_call_for(recipient, contact, callback=None, output=None):
     language = config.get_language()
     system = _CALL_SYSTEM.format(language=language,
                                  distance_rule=_distance_rule("the caller", "the player"))
+    system += visits.ask_rule("the caller")
     rel_desc = _describe_relationship(contact, recipient=recipient, unprompted=True)
 
     contact_id = getattr(contact.get("sim_info"), "sim_id", None)
@@ -4417,7 +4418,7 @@ def generate_text_for(recipient, contact, callback=None, output=None,
 
     language = config.get_language()
     system = system_override if system_override else _TEXT_SYSTEM.format(
-        language=language, distance_rule=_distance_rule("the sender", "the player"))
+        language=language, distance_rule=_distance_rule("the sender", "the player")) + visits.ask_rule("the sender")
     rel_desc = _describe_relationship(contact, recipient=recipient, unprompted=True)
 
     contact_id = getattr(contact.get("sim_info"), "sim_id", None)
@@ -4568,6 +4569,8 @@ def generate_reply(player_message, callback=None, output=None):
         distance_rule=_distance_rule(other_name, main_name),
     )
     system += core_memories.conversation_rule(other_name, main_name)
+    host = recipient or sim_context.get_main_sim_info()
+    system += visits.rule(contact.get("sim_info"), host)
     memory_save = core_memories.current_save()
     rel_desc = _describe_relationship(contact, recipient=recipient)
     convo_text = _format_conversation_history(history, main_name, other_name)
@@ -4647,6 +4650,7 @@ def generate_reply(player_message, callback=None, output=None):
             return
 
         text, core_memory = core_memories.take_tag(text)
+        text, coming = visits.take_tag(text)
         mood_contact = contact
         if conversation.get("stranger") and _dating.is_stranger(recipient, contact.get("sim_info")):
             # Texted from Messages with no relationship: the mood can't start one.
@@ -4688,6 +4692,7 @@ def generate_reply(player_message, callback=None, output=None):
                 if not shown:
                     notifications.show(title, text_clean, output=output)
                 core_memories.record_conversation(core_memory, contact.get("sim_info"), geo_main, save=memory_save)
+                visits.note(coming, contact.get("sim_info"), host, memory_save)
                 if callback:
                     callback(text_clean, None)
             except Exception as _e:
@@ -4773,6 +4778,7 @@ def send_text(contact, player_message, callback=None, output=None,
     )
     if not first_contact:
         system += core_memories.conversation_rule(other_name, main_name)
+        system += visits.rule(contact.get("sim_info"), main_si)
     memory_save = core_memories.current_save()
     if photo:
         system += photos.describe_rule(other_name)
@@ -4890,6 +4896,7 @@ def send_text(contact, player_message, callback=None, output=None,
             if ckey in _conversations and _conversations[ckey]["history"]:
                 _conversations[ckey]["history"][0]["text"] = sent
         text, core_memory = core_memories.take_tag(text)
+        text, coming = visits.take_tag(text)
         text_clean = _apply_mood_from_text(text, recipient=main_si, is_incoming=False, contact=contact)
         delay = _calculate_reply_delay(contact)
 
@@ -4915,6 +4922,7 @@ def send_text(contact, player_message, callback=None, output=None,
             if not shown:
                 notifications.show(title, text_clean, output=output)
             core_memories.record_conversation(core_memory, contact.get("sim_info"), main_si, save=memory_save)
+            visits.note(coming, contact.get("sim_info"), main_si, memory_save)
             if callback:
                 callback(text_clean, None)
 
@@ -4967,6 +4975,7 @@ def send_call(contact, player_topic, callback=None, output=None, sender_si=None)
         distance_rule=_distance_rule(other_name, main_name),
     )
     system += core_memories.conversation_rule(other_name, main_name)
+    system += visits.rule(contact.get("sim_info"), main_si)
     memory_save = core_memories.current_save()
     rel_desc = _describe_relationship(contact, recipient=main_si)
     contact_id = getattr(contact.get("sim_info"), "sim_id", None)
@@ -5016,6 +5025,7 @@ def send_call(contact, player_topic, callback=None, output=None, sender_si=None)
         core_memory = None
         if text:
             text, core_memory = core_memories.take_tag(text)
+            text, coming = visits.take_tag(text)
             text = _apply_mood_from_text(text, recipient=main_si, is_incoming=False, contact=contact)
             if ckey in _conversations:
                 _conversations[ckey]["history"].append({"role": "them", "text": text})
@@ -5037,6 +5047,7 @@ def send_call(contact, player_topic, callback=None, output=None, sender_si=None)
             if not shown:
                 notifications.show(title, text, output=output)
             core_memories.record_conversation(core_memory, caller_si, main_si, save=memory_save)
+            visits.note(coming, caller_si, main_si, memory_save)
         elif error:
             notifications.show_error(error, output=output)
         if callback:

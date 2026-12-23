@@ -39,7 +39,15 @@ class Row:
         self.option_id, self.name, self.desc = option_id, name, row_description
 
 
+class Extra:
+    """A third button."""
+    UiDialogUiRequest = types.SimpleNamespace(NO_REQUEST=0)
+    def __init__(self, dialog_response_id, text, ui_request): self.id, self.text = dialog_response_id, text()
+
+
 class Dialog:
+    extra = ()
+    def set_responses(self, r): self.extra = r
     def __init__(self, sim, title, text, text_ok, text_cancel):
         self.sim, self.accepted, self.text_input_responses = sim, None, {}
         self.title, self.text, self.ok, self.cancel = title(), text(), text_ok(), text_cancel()
@@ -66,6 +74,16 @@ def press(d, ok, picked=None, typed=None):
     for f in d.listeners:
         f(types.SimpleNamespace(accepted=ok, picked_results=picked or [],
                                 text_input_responses={"message": typed} if typed is not None else {}))
+
+
+def earlier(d, typed=None):
+    """Press the third button."""
+    for f in d.listeners:
+        f(types.SimpleNamespace(accepted=False, response=d.extra[0].id, picked_results=[],
+                                text_input_responses={"message": typed} if typed is not None else {}))
+
+
+def has_box(d): return len(getattr(d.build_msg().text_input, "items", [])) == 1
 
 
 def initial(d):
@@ -101,7 +119,7 @@ class SimRow:
 
 
 mod("ui"); mod("ui.ui_dialog_picker", UiItemPicker=Dialog, BasePickerRow=Row, UiSimPicker=Dialog, SimPickerRow=SimRow)
-mod("ui.ui_dialog", UiDialogOkCancel=Dialog)
+mod("ui.ui_dialog", UiDialogOkCancel=Dialog, UiDialogResponse=Extra)
 mod("ui.ui_dialog_generic", UiDialogTextInputOkCancel=Dialog)
 mod("distributor"); mod("distributor.shared_messages", IconInfoData=lambda **k: None)
 mod("event_testing"); mod("event_testing.results", TestResult=lambda ok, reason="": ok)
@@ -276,7 +294,7 @@ chk("buttons: Open / Close", (lst.ok, lst.cancel) == ("Open", "Close"))
 pick(lst, "Olivia Eriksen")
 th = last()
 chk("opens the chat", th.title == "Olivia Eriksen" and th.text == page)
-chk("short thread: Text Olivia / Back, no delete", (th.ok, th.cancel) == ("Text Olivia", "Back"))
+chk("short thread: a box to type in, Send / Back, no delete", (th.ok, th.cancel) == ("Send", "Back") and has_box(th) and not th.extra)
 press(th, False)
 chk("Back returns to the thread list", last().title == "Messages")
 n = len(SHOWN); press(last(), False)
@@ -289,29 +307,25 @@ SHOWN.clear()
 ui._show_threads(FRAN)
 pick(last(), "Olivia Eriksen")
 p1 = last()
-chk("long thread: newest page first, More / Back",
-    p1.title == "Olivia Eriksen (1/3)" and (p1.ok, p1.cancel) == ("More...", "Back")
-    and p1.text.endswith("line 29</p>"))
-press(p1, True)
-more = last()
-chk("More: text them or go back in time", [r.name for r in more.rows] == ["Text Olivia", "Earlier messages"] and more.cancel == "Back")
-press(more, False)
-chk("Back from More returns to the thread", last().title == "Olivia Eriksen (1/3)")
-pick(more, "Text Olivia")
-chk("More > Text Olivia opens the message box", last().title == "Text Olivia Eriksen")
-press(last(), False)
-chk("cancel returns to the long thread", last().title == "Olivia Eriksen (1/3)")
-pick(more, "Earlier messages")
+N = 6
+total = -(-len([t for t in M.list_threads(FRAN) if t["title"] == "Olivia Eriksen"][0]["messages"]) // N)
+chk("long thread: newest page first, Send / Back / Earlier messages in one window",
+    p1.title == f"Olivia Eriksen (1/{total})" and (p1.ok, p1.cancel, [b.text for b in p1.extra]) == ("Send", "Back", ["Earlier messages"])
+    and has_box(p1) and p1.text.endswith("line 29</p>"))
+earlier(p1, typed="half a tho")
 p2 = last()
-chk("Earlier messages: middle page", p2.title == "Olivia Eriksen (2/3)"
-    and (p2.ok, p2.cancel) == ("Earlier messages", "Back"))
-press(p2, True)
-p3 = last()
-chk("oldest page has the start of the thread", p3.title == "Olivia Eriksen (3/3)" and "drinks later?" in p3.text
-    and (p3.ok, p3.cancel) == ("Back", "Close"))
-press(p3, True)
-chk("Back from an older page goes to the newer page", last().title == "Olivia Eriksen (2/3)")
-press(last(), False)
+chk("Earlier messages: older page, can still text there, draft kept", p2.title == f"Olivia Eriksen (2/{total})"
+    and p2.ok == "Send" and has_box(p2) and initial(p2) == "half a tho" and p2.text.endswith("line 23</p>"))
+press(p2, False, typed="half a thought")
+chk("Back from an older page: newer page, draft kept", last().title == f"Olivia Eriksen (1/{total})" and initial(last()) == "half a thought")
+for _ in range(total - 1):
+    earlier(last())
+old = last()
+chk("oldest page has the start of the thread and no Earlier button", old.title == f"Olivia Eriksen ({total}/{total})"
+    and "drinks later?" in old.text and not old.extra and has_box(old))
+for _ in range(total - 1):
+    press(last(), False)
+chk("Back walks to the newest page", last().title == f"Olivia Eriksen (1/{total})")
 press(last(), False)
 chk("Back from the newest page goes to the list", last().title == "Messages")
 JOURNAL.pop()
@@ -382,13 +396,10 @@ th = open_thread("Group: Luca, Martha")
 chk("group texts off: group thread is read-only and says why", (th.ok, th.cancel) == ("Back", "Close") and "turned off in Settings" in th.text)
 SETTINGS.clear()
 
-press(open_thread("Olivia Eriksen"), True)
-box = last()
-chk("Text Olivia: straight to the message box", box.title == "Text Olivia Eriksen" and initial(box) == "")
-press(box, False)
-chk("cancel returns to the thread", last().title == "Olivia Eriksen")
+box = open_thread("Olivia Eriksen")
+chk("the thread itself is the message box, empty", has_box(box) and initial(box) == "")
 press(box, True, typed="  ")
-chk("an empty message returns to the thread", last().title == "Olivia Eriksen" and not SENT)
+chk("Send with nothing typed keeps the thread open", last().title == "Olivia Eriksen" and last() is not box and not SENT)
 press(last(), False)
 chk("...whose Back still goes to the list", last().title == "Messages")
 press(box, True, typed="lunch?")
@@ -396,26 +407,22 @@ chk("sent from the sim whose messages are open", SENT == [("text", "Francesca", 
 
 # Not set up: found out on send, and what they typed is kept.
 ui._mod_ready = real_ready; pkg.config.is_configured = lambda: False
-press(open_thread("Olivia Eriksen"), True)
-chk("not set up: reading and typing still work", last().title == "Text Olivia Eriksen" and not NOTES)
+open_thread("Olivia Eriksen")
+chk("not set up: reading and typing still work", has_box(last()) and not NOTES)
 press(last(), True, typed="long message")
 chk("not set up: says so on send, keeps the message", not SENT and "isn't set up yet" in NOTES[0]
-    and last().title == "Text Olivia Eriksen" and initial(last()) == "long message")
+    and last().title == "Olivia Eriksen" and initial(last()) == "long message")
 pkg.config.is_configured = lambda: True
 press(last(), True, typed="long message")
 chk("...and it sends once set up", len(SENT) == 1)
 
 th = open_thread("Group: Luca, Martha")
-chk("group: Text the group", th.ok == "Text the group")
-press(th, True)
-chk("group: message box lists everyone", last().title == "Group text to Luca Woodruff and Martha Woodruff")
-press(last(), False)
-chk("group: cancel returns to the thread", last().title == "Group: Luca, Martha")
-press(th, True); press(last(), True, typed="hi")
+chk("group: same window, Send", th.ok == "Send" and has_box(th))
+press(th, True, typed="hi")
 chk("group: goes to that same group", SENT == [("group", "grp_1", "hi")] and phone._group_runtime_state["grp_1"]["skip"] == set())
 DEAD.add(7)
-press(open_thread("Group: Luca, Martha"), True)
-chk("group with a dead member: the others get it", last().title == "Group text to Luca Woodruff")
+open_thread("Group: Luca, Martha")
+chk("group with a dead member: can still text the others", has_box(last()))
 press(last(), True, typed="hi")
 chk("...and the dead sim won't answer", phone._group_runtime_state["grp_1"]["skip"] == {7})
 DEAD.clear()
@@ -424,7 +431,7 @@ chk("group with nobody left: read-only", (th.ok, th.cancel) == ("Back", "Close")
 
 DEAD.add(3); th = open_thread("Olivia Eriksen")
 chk("dead: read-only and says why", (th.ok, th.cancel) == ("Back", "Close") and "Olivia has died" in th.text)
-DEAD.clear(); press(open_thread("Olivia Eriksen"), True); DEAD.add(3); press(last(), True, typed="hi")
+DEAD.clear(); open_thread("Olivia Eriksen"); DEAD.add(3); press(last(), True, typed="hi")
 chk("died while you typed: not sent, says why, back to the thread", not SENT and "has died" in NOTES[0] and last().title == "Olivia Eriksen")
 DEAD.clear()
 KIDS.add(3); chk("can't use a phone: says why", "can't use a phone" in open_thread("Olivia Eriksen").text); KIDS.clear()
@@ -444,17 +451,12 @@ def rel(sid):
 
 rel(3)
 chk("pie menu opens the thread with the clicked sim", SHOWN and last().title == "Olivia Eriksen" and last().text == page)
-press(last(), True)
-chk("pie-menu thread: Text Olivia / Close", (SHOWN[0].ok, SHOWN[0].cancel) == ("Text Olivia", "Close")
-    and last().title == "Text Olivia Eriksen")
-press(last(), False)
+chk("pie-menu thread: Send / Close", (last().ok, last().cancel) == ("Send", "Close") and has_box(last()))
 n = len(SHOWN); press(last(), False)
-chk("Close on a pie-menu thread just closes", len(SHOWN) == n and last().title == "Olivia Eriksen")
+chk("Close on a pie-menu thread just closes", len(SHOWN) == n)
 rel(6)
-chk("never texted: offers to", last().text == "No texts with Bea yet." and (last().ok, last().cancel) == ("Text Bea", "Close"))
-press(last(), True); box = last(); press(box, False)
-chk("cancel returns to it", last().text == "No texts with Bea yet.")
-SENT.clear(); press(box, True, typed="hi")
+chk("never texted: offers to", last().text == "No texts with Bea yet." and (last().ok, last().cancel) == ("Send", "Close") and has_box(last()))
+SENT.clear(); press(last(), True, typed="hi")
 chk("first text to them sends", SENT == [("text", "Francesca", "Bea Nobody", "hi")])
 rel(99)
 chk("vanished sim: friendly error", not SHOWN and NOTES == ["ERROR: Couldn't tell which sim you picked. Try again."])

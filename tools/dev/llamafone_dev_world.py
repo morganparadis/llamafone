@@ -5,7 +5,7 @@ NOT part of the Llamafone release. Only reads; changes nothing in the game.
 Use:
   1. python tools/dev/make_dev_mod.py world
   2. Play. A copy is made 90 seconds after a save loads (a pop-up says so),
-     then with the texts, calls, and posts that follow, at most every 3 minutes.
+     then with the texts, calls, and posts that follow, at most every 20 minutes.
      The game may pause for a moment each time.
   -> Documents/Llamafone_Recordings/worlds/<time>/ (world.json + a copy of
      that save's Llamafone data). llamafone.cfg, with the API key, is never read.
@@ -20,7 +20,7 @@ import threading
 import time
 
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Llamafone_Recordings", "worlds")
-EVERY = 180
+EVERY = 1200   # a copy of a big save freezes the game for about 20 seconds
 PLAIN = ("first_name", "last_name", "household_id", "zone_id", "_zone_id", "is_dead", "is_ghost", "is_pregnant",
          "spouse_sim_id", "fiance_sim_id", "is_human", "is_male", "is_female", "is_npc", "is_selectable", "is_pet", "is_dog", "is_cat", "is_horse",
          "is_baby", "is_toddler", "is_child", "is_teen", "is_young_adult", "is_adult", "is_elder",
@@ -106,9 +106,13 @@ class Capture:
         out["careers"] = careers
 
         def family():
-            from sims.genealogy_tracker import FamilyRelationshipIndex as F
-            gen = si.genealogy
-            return {"mother": gen.get_family_relationship(F.MOTHER), "father": gen.get_family_relationship(F.FATHER),
+            import services
+            gen, out = si.genealogy, {"mother": None, "father": None}
+            for pid in list(gen.get_parent_sim_ids_gen()):
+                parent = services.sim_info_manager().get(pid)
+                first, other = ("mother", "father") if parent is None or parent.is_female else ("father", "mother")
+                out[first if out[first] is None else other] = pid
+            return {"mother": out["mother"], "father": out["father"],
                     "children": list(gen.get_children_sim_ids_gen())}
         out["family"] = g("family", family, {})
         if out.get("is_pregnant"):

@@ -159,7 +159,18 @@ for i in range(12): cm.add_by_player(FRAN, AKS, f"Written memory {i}.")
 mine = [m for m in cm.for_pair(1, 2) if m["source"] == "player"]
 cm.set_pinned(mine[-1]["id"], True)
 p = cm.format_for_prompt(AKS, FRAN)
-chk("8 at most, pinned included", p.count("\n  - ") == 8 and mine[-1]["text"] in p, p)
+chk("8 of the player's own at most, pinned included", p.count("Written memory") == 8 and mine[-1]["text"] in p, p)
+big = [m for m in cm.for_pair(1, 2) if m["kind"] in ("wedding", "birth", "death", "marriage_ended", "trip")]
+chk("weddings, births, and trips are never crowded out", len(big) >= 3 and any(m["kind"] == "trip" for m in big)
+    and all(m["text"] in p for m in big), p)
+PICKS = []
+real_picker, soc = None, sys.modules.get("llamafone.social") or __import__("llamafone.social", fromlist=["x"])
+real_picker, soc._picker = getattr(soc, "_picker", None), lambda a, title, text, rows, pick, **k: PICKS.append((title, text)) or True
+soc._clip = getattr(soc, "_clip", lambda t, n: t[:n])
+cm.open_list(FRAN, AKS); chk("list: a title that fits on one line, names in the text", PICKS[-1][0] == "Core memories" and "Francesca and Aksel" in PICKS[-1][1], PICKS)
+trip = next(m for m in big if m["kind"] == "trip")
+cm._open_one(FRAN, AKS, trip, None); chk("trip: no second list of who went", "Everyone on the trip remembers it" in PICKS[-1][1] and "Also" not in PICKS[-1][1], PICKS[-1])
+soc._picker = real_picker
 
 # 7. Off / no save / bad file.
 SET["core_memories_enabled"] = False

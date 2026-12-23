@@ -48,6 +48,7 @@ _lock = threading.RLock()
 _hook_installed = False
 _new = {}                  # (load, photographer id) -> [texture ids] not offered yet
 _taken_at = {}             # (load, texture id) -> clock time (file check only)
+_from_tile = set()          # (load, sim id): the camera was opened from our Photos tile
 _given_key = {}            # (load, texture id) -> the game's own resource key
 
 _PHOTO_RE = re.compile(r"^[\s*_>\-]*PHOTO\s*:\s*(.*)$", re.IGNORECASE)
@@ -759,8 +760,18 @@ def _icon(obj):
     return None
 
 
-def _label(tex):
-    """(name, detail) for the player's own list."""
+def _custom(obj, field):
+    """The name or description the player gave this photo in the game. Only
+    ever read: Llamafone never writes on the photo itself."""
+    try:
+        return re.sub(r"\s+", " ", str(getattr(obj, field, None) or "")).strip()
+    except Exception:
+        return ""
+
+
+def _label(tex, obj=None):
+    """(name, detail) for the player's own list. Never the AI's description:
+    in a list it looks like a caption the player didn't write."""
     rec, subs = get(tex) or {}, _subjects(tex)
     names = [n.split(" ")[0] for i, n, _a in subs or () if not (rec.get("selfie") and i == rec.get("by"))]
     who = " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
@@ -769,7 +780,8 @@ def _label(tex):
     else:
         title = f"Photo of {who}" if who else "Photo"
     when = _when(tex)
-    return title, " · ".join(x for x in ((when[:1].upper() + when[1:]) if when else None, rec.get("desc")) if x)
+    title = _custom(obj, "custom_name") or title
+    return title, " · ".join(x for x in ((when[:1].upper() + when[1:]) if when else None, _custom(obj, "custom_description")) if x)
 
 
 # ---------------------------------------------------------------------------
@@ -782,96 +794,154 @@ def _can_text(si):
 
 
 def _offer(si):
-    """After photo mode closes: Text it / Post it / Not now."""
+    """After photo mode closes: straight to the box that sends it."""
     with _lock:
         taken = _new.pop((_load_number(), si.sim_id), [])
-    if not taken or not config.get_photo_popup() or not config.is_configured() \
+        asked = (_load_number(), si.sim_id) in _from_tile
+        _from_tile.discard((_load_number(), si.sim_id))
+    if not taken or not (asked or config.get_photo_popup()) or not config.is_configured() \
             or _save_id.get_current_save_id() is None or not _can_text(si):
         return
     if len(taken) == 1:
-        _choose_action(si, taken[0], dict(inventory(si)).get(taken[0]))
+        _ready(si, taken[0], dict(inventory(si)).get(taken[0]))
     else:
         _choose_photo(si, [(t, dict(inventory(si)).get(t)) for t in reversed(taken)], "New photos",
                       "Pick one to text or post on Llamagram. They all stay in the inventory.", "Not now")
 
 
+_CAMERA = (("Take a selfie", "photography_TakeSelfie_CellPhone"), ("Take a photo", "photography_TakePhoto_CellPhone"))
+
+
+def _open_camera(si, tuning_name):
+    """The phone's own camera action, as if picked from the phone."""
+    from . import notifications
+    try:
+        from interactions.context import InteractionContext
+        from interactions.priority import Priority
+        from . import phone_ui_injection
+        sim = si.get_sim_instance()
+        found = [a for a in getattr(sim, "_phone_affordances", None) or () if getattr(a, "__name__", "") == tuning_name]
+        action = found[0] if found else None
+        if action is None and sim is not None:
+            action = phone_ui_injection._find_interaction_tuning(tuning_name)
+        result = sim.push_super_affordance(action, sim, InteractionContext(
+            sim, InteractionContext.SOURCE_SCRIPT_WITH_USER_INTENT, Priority.High)) if action is not None else None
+        _log(f"camera {tuning_name}: {'opened' if result else result}")
+        if result:
+            _from_tile.add((_load_number(), si.sim_id))
+            return
+    except Exception as e:
+        _log(f"camera {tuning_name}: {type(e).__name__}: {e}")
+    notifications.show("Llamafone", f"{si.first_name} can't open the camera from here right now. Use the phone's own "
+                                    "camera. You can text or post the photo as soon as you've taken it.")
+
+
 def open_photos(si):
-    """The Photos tile: every photo in this sim's inventory."""
+    """The Photos tile: the camera, then every photo in this sim's inventory."""
     from . import notifications
     if _save_id.get_current_save_id() is None:
         notifications.show("Llamafone", _save_id.off_notice())
         return
     photos = inventory(si)
-    if not photos:
-        notifications.show("Llamafone", f"{si.first_name} has no photos in their inventory. Take one with the phone, "
-                                        "then come back here to text it or post it.")
-        return
-    more = f" Showing the newest {_LIST_MAX} of {len(photos)}." if len(photos) > _LIST_MAX else ""
-    _choose_photo(si, photos[:_LIST_MAX], f"{si.first_name}'s photos", "Pick one to text or post on Llamagram." + more, "Close")
+    more = f"Showing the newest {_LIST_MAX} of {len(photos)}." if len(photos) > _LIST_MAX else ""
+    _choose_photo(si, photos[:_LIST_MAX], f"{si.first_name}'s photos", more, "Close", camera=True)
 
 
-def _choose_photo(si, photos, title, text, cancel):
+def _choose_photo(si, photos, title, text, cancel, camera=False):
     from . import social
-    rows = [_label(t) + (_icon(o),) for t, o in photos]
-    social._picker(si, title, text, rows, lambda i: _choose_action(si, *photos[i]), ok="Choose", cancel=cancel)
+    shots = _CAMERA if camera else ()
+    rows = [(name, "Then text it or post it.") for name, _t in shots] + [_label(t, o) + (_icon(o),) for t, o in photos]
+
+    def _picked(i):
+        if i < len(shots):
+            _open_camera(si, shots[i][1])
+        else:
+            _ready(si, *photos[i - len(shots)])
+    social._picker(si, title, text, rows, _picked, ok="Choose", cancel=cancel)
 
 
-def _choose_action(si, tex, obj):
-    from . import social
-    rows = [("Text it", "Send it to someone. They'll look at the picture and answer.", _icon(obj))]
-    if social.enabled():
-        rows.append(("Post it", "Share it on Llamagram.", _icon(obj)))
-    title, detail = _label(tex)
-    social._picker(si, title, detail, rows, lambda i: _ready(si, tex, _start_text if i == 0 else _start_post),
-                   ok="Next", cancel="Not now")
-
-
-def _ready(si, tex, then):
-    """Check that the picture can be read and the model can see it, off the
-    game's thread, before the player writes anything."""
+def _ready(si, tex, obj=None):
+    """Read the picture and check that the model can see it, off the game's
+    thread, before the player writes anything. Then the box."""
     began = session()
 
     def _work():
         from . import notifications
         try:
             data = image(tex)
-            problem = vision_problem() if data is not None else None
+            problem = vision_problem()
             if switched(began):
-                return
-            if data is None:
-                notifications.show("Llamafone", "This photo can't be read until the game saves it. Save your game, "
-                                                "then open Llamafone > Photos to text or post it.")
                 return
             if problem:
                 notifications.show("Llamafone", problem)
                 return
-            then(si, tex, data)
+            _compose(si, tex, data, obj)
         except Exception as e:
             _log(f"photo flow failed: {type(e).__name__}: {e}")
             notifications.show("Llamafone", "Something went wrong with that photo. The details are in Llamafone_Log.txt.")
     threading.Thread(target=_work, daemon=True, name="Llamafone-Photo").start()
 
 
-def _start_text(si, tex, data):
-    from . import phone_ui_interactions, social
-
-    def _picked(contact):
-        social._text_input(si, f"Photo to {contact.get('name', '?')}", "Send", contact.get("sim_info"),
-                           lambda t: send(si, contact, tex, data, t),
-                           text="Add a message, or leave it empty to send just the photo.", allow_empty=True)
-    phone_ui_interactions._show_recipient_picker("text", si, _picked)
-
-
-def _start_post(si, tex, data):
+def _compose(si, tex, data, obj=None, typed=""):
+    """One box: something to say with the photo (or nothing), and where it
+    goes. data is None when the game hasn't written the picture down yet."""
     from . import social
+    title, detail = _label(tex, obj)
 
-    def _caption(text):
-        rows = [("Friends", "People your sim knows."),
-                ("Public", "Anyone in the world, including sims you've never met.")]
-        social._picker(si, f"Who can see {si.first_name}'s post?", social._snippet(text, 160), rows,
-                       lambda i: post(si, tex, data, text, "public" if i == 1 else "friends"), ok="Post", cancel="Cancel")
-    social._text_input(si, f"New Llamagram photo as {si.first_name}", "Next", si, _caption,
-                       text="Add a caption, or leave it empty.", allow_empty=True)
+    def _text(words):
+        from . import phone_ui_interactions
+        phone_ui_interactions._show_recipient_picker(
+            "text", si, lambda contact: _when_readable(si, tex, data, lambda d: send(si, contact, tex, d, words)),
+            on_cancel=lambda: _compose(si, tex, data, obj, words))
+
+    def _post(audience):
+        return lambda words: _when_readable(si, tex, data, lambda d: post(si, tex, d, words, audience))
+    extra = [("Post to friends", _post("friends")), ("Post publicly", _post("public"))] if social.enabled() else []
+    social._text_input(si, title, "Text it", obj if obj is not None else si, _text, text=detail, initial=typed,
+                       allow_empty=True, cancel="Not now", extra=extra)
+
+
+_HOLD_CHECK = 5.0
+
+
+def _saves_stamp():
+    """Changes whenever the game writes a save."""
+    try:
+        with os.scandir(_save_id._saves_folder()) as files:
+            return sorted((f.name, f.stat().st_mtime, f.stat().st_size) for f in files if f.name.lower().endswith(".save"))
+    except Exception:
+        return None
+
+
+def _when_readable(si, tex, data, go):
+    """go(data) now, or once the game has written the picture down: a new
+    photo may only exist in the game's memory until the next save."""
+    if data is not None:
+        go(data)
+        return
+    from . import notifications, social
+    began, last = session(), [None]
+
+    def _check(first=False):
+        try:
+            if switched(began):
+                return
+            stamp = _saves_stamp()
+            if first or stamp != last[0]:
+                last[0] = stamp
+                found = image(tex)
+                if found is not None and not switched(began):
+                    _log(f"photo {_hex(tex)}: readable, sending")
+                    go(found)
+                    return
+        except Exception as e:
+            _log(f"waiting photo {_hex(tex)}: {type(e).__name__}: {e}")
+            notifications.show("Llamafone", "Something went wrong with that photo. The details are in Llamafone_Log.txt.")
+            return
+        if first:
+            notifications.show("Llamafone", f"{si.first_name}'s photo is ready to go. It sends by itself the next time you save the game.")
+        social._timer(_HOLD_CHECK, _check)
+    _check(True)
 
 
 def send(si, contact, tex, data, caption):

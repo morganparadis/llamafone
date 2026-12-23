@@ -307,33 +307,129 @@ r.ResourceLoader = lambda k: types.SimpleNamespace(load_raw=lambda silent_fail: 
 # --- 7. Pop-ups and the tile --------------------------------------------------
 PICK = []
 social._picker = lambda a, title, text, rows, on_pick, ok="", cancel="", **k: PICK.append((title, [x[0] for x in rows], cancel, on_pick))
-ph._new[(phone._load_epoch, 1)] = [ph._hex(T1)]; real_offer(FRAN)
-chk("Text it / Post it / Not now", PICK[-1][:3] == ("Selfie with Apollo", ["Text it", "Post it"], "Not now"), PICK[-1])
-ph._new[(phone._load_epoch, 1)] = [ph._hex(T1), ph._hex(T2)]; real_offer(FRAN)
-chk("several photos: pick one, newest first", PICK[-1][1] == ["Photo of Miley and Bea", "Selfie with Apollo"], PICK[-1])
-n = len(PICK); CFG["popup"] = False; ph._new[(phone._load_epoch, 1)] = [ph._hex(T1)]; real_offer(FRAN); CFG["popup"] = True
-chk("pop-up off: quiet", len(PICK) == n)
-ph._new[(phone._load_epoch, 7)] = [ph._hex(T1)]; real_offer(MILEY); chk("too young to text: quiet", len(PICK) == n)
-def obj(tex, d): return types.SimpleNamespace(canvas_component=types.SimpleNamespace(get_canvas_texture_id=lambda: tex), definition=types.SimpleNamespace(id=d))
-Photography.SMALL_PORTRAIT_OBJ_DEF = types.SimpleNamespace(id=555)
-FRAN.objs = [obj(0x55, 555), obj(0x66, 999), obj(T1, 555), types.SimpleNamespace()]
-ph.open_photos(FRAN)
-chk("tile: known photos first, old ones too, paintings not", PICK[-1][1] == ["Selfie with Apollo", "Photo"], PICK[-1])
-FRAN.objs = []; ph.open_photos(FRAN); chk("no photos: says so", "no photos" in POP[-1])
 import threading
 class Now:
     def __init__(self, target, **k): self.t = target
     def start(self): self.t()
 ph.threading = types.SimpleNamespace(Thread=Now, RLock=threading.RLock)
-THEN = []
-ph._ready(FRAN, 0x123, lambda *a: THEN.append(a)); chk("unreadable: asks to save first", "Save your game" in POP[-1] and not THEN)
+BOX = []
+real_input = social._text_input
+def box(a, title, ok, icon, on_submit, text="", initial="", on_cancel=None, allow_empty=False, cancel="Cancel", extra=()):
+    BOX.append(types.SimpleNamespace(title=title, ok=ok, icon=icon, submit=on_submit, text=text, initial=initial, empty=allow_empty,
+                                     cancel=cancel, extra=dict(extra), names=[x for x, _f in extra]))
+    return True
+social._text_input = box
+ph.image = lambda t: JPG; ph.vision_problem = lambda: None
+OUT = []
+real_send, real_post = ph.send, ph.post
+ph.send = lambda si, c, tex, d, words: OUT.append(("text", c["name"], tex, d, words))
+ph.post = lambda si, tex, d, words, aud: OUT.append(("post", aud, tex, d, words))
+ui = types.ModuleType("llamafone.phone_ui_interactions"); WHO = []
+ui._show_recipient_picker = lambda kind, si, picked, on_cancel=None: WHO.append((picked, on_cancel))
+sys.modules["llamafone.phone_ui_interactions"] = ui; pkg.phone_ui_interactions = ui
+H1 = ph._hex(T1)
+ph._new[(phone._load_epoch, 1)] = [H1]; n = len(PICK); real_offer(FRAN); b = BOX[-1]
+chk("after a snap: straight to one box, no menu", len(PICK) == n and b.title == "Selfie with Apollo"
+    and (b.ok, b.names, b.cancel) == ("Text it", ["Post to friends", "Post publicly"], "Not now") and b.empty)
+chk("no instructions about the caption", "caption" not in b.text.lower() and "empty" not in b.text.lower(), b.text)
+b.extra["Post publicly"]("hi all"); b.extra["Post to friends"]("")
+chk("post: one press", OUT == [("post", "public", H1, JPG, "hi all"), ("post", "friends", H1, JPG, "")], OUT)
+OUT.clear(); b.submit("look"); chk("text: then who", len(WHO) == 1 and not OUT)
+WHO[-1][1](); chk("backing out of who: the box again, words kept", BOX[-1].initial == "look" and BOX[-1].title == b.title)
+WHO[-1][0]({"name": "Apollo Woodruff"}); chk("text goes out", OUT == [("text", "Apollo Woodruff", H1, JPG, "look")], OUT)
+real_enabled, social.enabled = social.enabled, lambda: False
+ph._ready(FRAN, T1); chk("Llamagram off: only Text it", BOX[-1].names == []); social.enabled = real_enabled
+
+# A picture the game hasn't written down yet waits for the next save.
+ph.image = lambda t: None; OUT.clear(); POP.clear(); TIMERS.clear()
+ph._ready(FRAN, T1); chk("unreadable: the box still opens", BOX[-1].title == "Selfie with Apollo" and not POP)
+BOX[-1].extra["Post to friends"]("later")
+chk("...and says when it goes", not OUT and len(POP) == 1 and "next time you save" in POP[0] and len(TIMERS) == 1, POP)
+tries = []; ph.image = lambda t: tries.append(t) or JPG
+TIMERS.pop()(); chk("no save since: not read again", not tries and not OUT and len(TIMERS) == 1)
+open(SAVES + "/Slot_00000009.save", "wb").write(b"new"); TIMERS.pop()()
+chk("the game saved: it goes, once", OUT == [("post", "friends", T1, JPG, "later")] and not TIMERS and len(POP) == 1, OUT)
+os.remove(SAVES + "/Slot_00000009.save")
+ph.image = lambda t: None; ph._ready(FRAN, T1); BOX[-1].extra["Post to friends"]("x"); OUT.clear()
+real_switched, ph.switched = ph.switched, lambda b: True
+ph.image = lambda t: JPG; TIMERS.pop()(); chk("another save loaded: dropped", not OUT and not TIMERS); ph.switched = real_switched
+ph._new[(phone._load_epoch, 1)] = [ph._hex(T1), ph._hex(T2)]; real_offer(FRAN)
+chk("several photos: pick one, newest first", PICK[-1][1] == ["Photo of Miley and Bea", "Selfie with Apollo"], PICK[-1])
+PICK[-1][3](1); chk("...then the same box", BOX[-1].title == "Selfie with Apollo")
+n, nb = len(PICK), len(BOX); CFG["popup"] = False; ph._new[(phone._load_epoch, 1)] = [ph._hex(T1)]; real_offer(FRAN); CFG["popup"] = True
+chk("pop-up off: quiet", (len(PICK), len(BOX)) == (n, nb))
+ph._new[(phone._load_epoch, 7)] = [ph._hex(T1)]; real_offer(MILEY); chk("too young to text: quiet", (len(PICK), len(BOX)) == (n, nb))
+def obj(tex, d): return types.SimpleNamespace(canvas_component=types.SimpleNamespace(get_canvas_texture_id=lambda: tex), definition=types.SimpleNamespace(id=d))
+Photography.SMALL_PORTRAIT_OBJ_DEF = types.SimpleNamespace(id=555)
+FRAN.objs = [obj(0x55, 555), obj(0x66, 999), obj(T1, 555), types.SimpleNamespace()]
+ph.open_photos(FRAN)
+chk("tile: known photos first, old ones too, paintings not", PICK[-1][1] == ["Take a selfie", "Take a photo", "Selfie with Apollo", "Photo"], PICK[-1])
+PICK[-1][3](2); chk("tile: a photo opens the box", BOX[-1].title == "Selfie with Apollo")
+with_desc = dict(ph.get(T1)); ph.set_desc(T1, "A blonde woman singing")
+named = obj(T1, 555); named.custom_name, named.custom_description = "Tour 98", "best night ever"
+FRAN.objs = [obj(T1, 555)]; plain = ph._label(H1, FRAN.objs[0])
+chk("the AI's description never stands in for a caption", "blonde" not in " ".join(plain), plain)
+chk("the player's own name and description on the photo are shown", ph._label(H1, named)[0] == "Tour 98" and "best night ever" in ph._label(H1, named)[1], ph._label(H1, named))
+ph._ready(FRAN, H1, named); chk("...in the box too, and the photo is untouched", BOX[-1].title == "Tour 98" and (named.custom_name, named.custom_description) == ("Tour 98", "best night ever"))
+ph.set_desc(T1, with_desc.get("desc") or "x")
+blank = {"text": "", "photo": {"tex": H1, "desc": "A blonde woman singing"}}
+chk("a post without a caption stays without one", social._own_words(blank) == "[photo]" and "blonde" in social._shown(blank))
+import llamafone.messages as msgs
+chk("Messages: same, and typed words stay", msgs._hide_desc("[photo: A blonde woman singing] look!") == "[photo] look!" and msgs._hide_desc("[photo]") == "[photo]")
+FRAN.objs = []; ph.open_photos(FRAN); chk("no photos: the camera", PICK[-1][1] == ["Take a selfie", "Take a photo"])
+PUSHED = []
+ic = types.ModuleType("interactions.context"); ic.InteractionContext = type("IC", (), {"SOURCE_SCRIPT_WITH_USER_INTENT": 10, "__init__": lambda s, *a: None})
+ip = types.ModuleType("interactions.priority"); ip.Priority = types.SimpleNamespace(High=2)
+ii = types.ModuleType("interactions"); ii.__path__ = []
+sys.modules.update({"interactions": ii, "interactions.context": ic, "interactions.priority": ip})
+selfie = type("photography_TakeSelfie_CellPhone", (), {})
+body = types.SimpleNamespace(inventory_component=[], _phone_affordances=(int, selfie), push_super_affordance=lambda a, t, c: PUSHED.append((a, t)) or True)
+FRAN.get_sim_instance = lambda **k: body
+CFG["popup"] = False; PICK[-1][3](0)
+chk("Take a selfie opens the phone's own camera", PUSHED == [(selfie, body)], PUSHED)
+nb = len(BOX); ph._new[(phone._load_epoch, 1)] = [H1]; real_offer(FRAN)
+chk("...and its photo gets the box even with pop-ups off", len(BOX) == nb + 1)
+ph._new[(phone._load_epoch, 1)] = [H1]; real_offer(FRAN); chk("...only that once", len(BOX) == nb + 1); CFG["popup"] = True
+body.push_super_affordance = lambda *a: 1 / 0; POP.clear(); PICK[-1][3](0)
+chk("camera won't open: says what to do", len(POP) == 1 and "phone's own camera" in POP[0], POP)
 ph.image = lambda t: JPG; ph.vision_problem = lambda: "blind"
-ph._ready(FRAN, T1, lambda *a: THEN.append(a)); chk("blind model: told before writing anything", POP[-1] == "blind" and not THEN)
-ph.vision_problem = lambda: None
-ph._ready(FRAN, T1, lambda *a: THEN.append(a)); chk("ready: goes on", THEN == [(FRAN, T1, JPG)])
+nb = len(BOX); ph._ready(FRAN, T1); chk("blind model: told before writing anything", POP[-1] == "blind" and len(BOX) == nb)
+ph.send, ph.post = real_send, real_post
+
+# The real text box with extra buttons.
+class Dlg:
+    made = []
+    def __init__(self, si, **k): self.text_input_responses, self.on, self.buttons = {}, [], (); Dlg.made.append(self)
+    class TunableFactory:
+        def default(self, si, **k): return Dlg(si, **k)
+    def set_responses(self, r): self.buttons = r
+    def add_listener(self, f): self.on.append(f)
+    def show_dialog(self, **k): pass
+class Resp:
+    UiDialogUiRequest = types.SimpleNamespace(NO_REQUEST=0)
+    def __init__(self, dialog_response_id, text, ui_request): self.id, self.text = dialog_response_id, text()
+class TextDlg(Dlg):
+    TunableFactory = classmethod(lambda cls: types.SimpleNamespace(default=lambda si, **k: Dlg(si, **k)))
+ug = types.ModuleType("ui.ui_dialog_generic"); ug.UiDialogTextInputOkCancel = TextDlg
+ud = types.ModuleType("ui.ui_dialog"); ud.UiDialogResponse = Resp
+uu = types.ModuleType("ui"); uu.__path__ = []
+sys.modules.update({"ui": uu, "ui.ui_dialog_generic": ug, "ui.ui_dialog": ud})
+real_raw, social._raw = social._raw, lambda s: s
+GOT = []
+real_input(FRAN, "t", "Text it", FRAN, lambda w: GOT.append(("ok", w)), allow_empty=True,
+           extra=[("A", lambda w: GOT.append(("A", w))), ("B", lambda w: GOT.append(("B", w)))])
+d = Dlg.made[-1]; chk("extra buttons are drawn in order", [x.text for x in d.buttons] == ["A", "B"])
+def hit(d, accepted, response, typed):
+    for f in d.on: f(types.SimpleNamespace(accepted=accepted, response=response, text_input_responses={} if typed is None else {"message": typed}))
+hit(d, True, 1, " x "); hit(d, False, d.buttons[1].id, " y "); hit(d, False, 2, "z")
+chk("each button does its own thing, Cancel nothing", GOT == [("ok", "x"), ("B", "y")], GOT)
+BOX.clear(); hit(d, False, d.buttons[0].id, None)
+chk("typed words missing: asks again with an OK box instead of losing them", len(GOT) == 2 and BOX[-1].ok == "A" and BOX[-1].names == [])
+BOX[-1].submit("w"); chk("...which does the same thing", GOT[-1] == ("A", "w")); social._raw = real_raw
 
 ph._offer = lambda si: OFFER.append((si, ph._new.pop((phone._load_epoch, si.sim_id), [])))
 ph.vision_problem, ph.image, ph.threading = REAL
+social._text_input = real_input; TIMERS.clear()
 
 # --- 8. Baby news lands on the right birth ----------------------------------
 DAY = ms._TICKS_PER_DAY
@@ -393,7 +489,7 @@ chk("a pop-up lost to a save switch doesn't silence the next one", len(TIMERS) =
 chk("...and only offers this save's photo", OFFER[0][1] == [ph._hex(T3 + 1)], OFFER)
 import threading as _th
 opened = []; ph.vision_problem = lambda: switch_save(); ph.image = lambda t: JPG
-ph._ready(FRAN, T2, lambda *a: opened.append(a)); [t.join(5) for t in _th.enumerate() if t.name == "Llamafone-Photo"]
+ph._compose = lambda *a: opened.append(a); ph._ready(FRAN, T2); [t.join(5) for t in _th.enumerate() if t.name == "Llamafone-Photo"]
 chk("save switched during the model check: no dialog", not opened); back()
 svc.get_photography_service = lambda: types.SimpleNamespace(get_loots_for_photo=lambda: [types.SimpleNamespace(
     _AUTO_FACTORY=types.SimpleNamespace(FACTORY_TYPE=type("RotateTargetPhotoLoot", (), {})), photographer=types.SimpleNamespace(sim_info=AKS))])

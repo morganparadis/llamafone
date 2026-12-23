@@ -17,6 +17,8 @@ Recency is on the game clock only. Entries saved before in-game time was
 recorded have none; they keep their file order and sort after every
 thread with a time.
 """
+import re
+
 from . import journal, group_texts
 
 _TEXT_TYPES = ("text", "dating_outreach")
@@ -177,7 +179,7 @@ def preview(thread, limit=90):
     if not thread["messages"]:
         return ""
     _ticks, speaker, text = thread["messages"][-1]
-    line = " ".join(text.split())
+    line = " ".join(_hide_desc(text).split())
     if len(line) > limit:
         line = line[:limit - 1].rstrip() + "…"
     return f"{speaker}: {line}"
@@ -189,17 +191,20 @@ def last_when(thread):
 
 PAGE_MESSAGES = 12
 PAGE_CHARS = 1600
+# With a text box under the chat
+TYPING_PAGE_MESSAGES = 6
+TYPING_PAGE_CHARS = 700
 
 
-def pages(thread):
+def pages(thread, max_messages=PAGE_MESSAGES, max_chars=PAGE_CHARS):
     """Split the thread into pages, newest page first. Each page is a
     list of messages in reading order (oldest at top). A page holds up to
-    PAGE_MESSAGES messages or about PAGE_CHARS characters."""
+    `max_messages` messages or about `max_chars` characters."""
     msgs = thread["messages"]
     out, cur, size = [], [], 0
     for m in reversed(msgs):
         n = len(m[2]) + len(m[1]) + 2
-        if cur and (len(cur) >= PAGE_MESSAGES or size + n > PAGE_CHARS):
+        if cur and (len(cur) >= max_messages or size + n > max_chars):
             out.append(list(reversed(cur)))
             cur, size = [], 0
         cur.append(m)
@@ -207,6 +212,11 @@ def pages(thread):
     if cur:
         out.append(list(reversed(cur)))
     return out
+
+
+def _hide_desc(text):
+    """The AI's description of a photo is for the AI, not the player."""
+    return re.sub(r"\[photo: [^\]]*\]", "[photo]", text or "")
 
 
 def _esc(text):
@@ -234,7 +244,7 @@ def render(page_msgs, me):
             out.append(f'<p align="center">{gap}<font size="11">{_esc(when)}</font></p>')
             last_when, last_speaker = when, None
         side = "right" if speaker == me else "left"
-        body = "<br>".join(_esc(l) for l in text.splitlines())
+        body = "<br>".join(_esc(l) for l in _hide_desc(text).splitlines())
         if speaker != last_speaker:
             # New speaker: a blank line, then their name (none right
             # under a day line, which already sets this block apart).

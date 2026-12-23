@@ -199,13 +199,19 @@ def get_post(post_id):
 
 
 def _shown(post):
-    """A post's text the way people and prompts see it: a photo post adds
+    """A post's text the way prompts see it: a photo post adds
     the AI's one-line description of the picture."""
     text, photo = post.get("text") or "", post.get("photo")
     if not photo:
         return text
     desc = photo.get("desc")
     return (text + " " if text else "") + f"[photo{': ' + desc if desc else ''}]"
+
+
+def _own_words(post):
+    """A post's text the way the player sees it: only what was written, never
+    the AI's description, which would look like a caption."""
+    return ((post.get("text") or "") + (" [photo]" if post.get("photo") else "")).strip()
 
 
 def _set_photo_desc(post_id, desc):
@@ -2348,10 +2354,15 @@ def _ok_cancel(anchor_si, title, text, ok, cancel, icon_si=None, on_ok=None, on_
         return False
 
 
-def _text_input(anchor_si, title, ok, icon_si, on_submit, text="", initial="", on_cancel=None, allow_empty=False):
+_EXTRA_BUTTON = 4300      # any numbers the game's own OK / Cancel / Close don't use
+
+
+def _text_input(anchor_si, title, ok, icon_si, on_submit, text="", initial="", on_cancel=None, allow_empty=False,
+                cancel="Cancel", extra=()):
+    """extra: [(button text, on_press(typed))], more buttons next to OK."""
     try:
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
-        lt, lx, lo, lc = _raw(title), _raw(text), _raw(ok), _raw("Cancel")
+        lt, lx, lo, lc = _raw(title), _raw(text), _raw(ok), _raw(cancel)
 
         class _Dialog(UiDialogTextInputOkCancel):
             def on_text_input(self, text_input_name='', text_input=''):
@@ -2372,8 +2383,23 @@ def _text_input(anchor_si, title, ok, icon_si, on_submit, text="", initial="", o
             text_ok=lambda *_a, **_k: lo, text_cancel=lambda *_a, **_k: lc,
         )
 
+        if extra:
+            from ui.ui_dialog import UiDialogResponse
+            dialog.set_responses(tuple(UiDialogResponse(
+                dialog_response_id=_EXTRA_BUTTON + n, text=lambda *_a, _t=_raw(label), **_k: _t,
+                ui_request=UiDialogResponse.UiDialogUiRequest.NO_REQUEST) for n, (label, _fn) in enumerate(extra)))
+
         def _on_response(d):
             try:
+                n = (getattr(d, "response", None) or 0) - _EXTRA_BUTTON
+                if 0 <= n < len(extra):
+                    typed = (d.text_input_responses or {}).get(_INPUT_NAME)
+                    if typed is None:      # the game kept the text to itself: ask with a plain OK box
+                        _text_input(anchor_si, title, extra[n][0], icon_si, extra[n][1], text=text, initial=initial,
+                                    on_cancel=on_cancel, allow_empty=allow_empty)
+                    elif typed.strip() or allow_empty:
+                        extra[n][1](typed.strip())
+                    return
                 msg = (d.text_input_responses or {}).get(_INPUT_NAME, "").strip() if d.accepted else ""
                 if d.accepted and (msg or allow_empty):
                     on_submit(msg)
@@ -2457,7 +2483,7 @@ def show_post_dialog(viewer_si, post_id):
     author_si = _resolve(post.get("author_id")) if post else None
     if post is None or author_si is None:
         return False
-    body = _shown(post)
+    body = _own_words(post)
     thread = _thread_lines(post, limit=4)
     if thread:
         body += "\n\n" + "\n".join(thread)
@@ -2477,7 +2503,7 @@ def _inbox_row(item, post, comment):
     hh_si = _resolve(item.get("household_id"))
     whose = f"{_first(hh_si)}'s" if hh_si is not None else "your"
     if kind == "npc_post":
-        return (f"{post.get('author_name')} posted (on {whose} feed)", _snippet(_shown(post)))
+        return (f"{post.get('author_name')} posted (on {whose} feed)", _snippet(_own_words(post)))
     who = comment.get("from_name") if comment else "Someone"
     if kind == "reply":
         return (f"{who} replied to {whose} comment", _snippet(comment.get("text") if comment else ""))
@@ -2520,7 +2546,7 @@ def open_inbox(anchor_si):
         return
     rows = []
     if latest is not None:
-        rows.append((f"{_first(anchor_si)}'s latest post: {_stats_line(latest)}", _snippet(_shown(latest))))
+        rows.append((f"{_first(anchor_si)}'s latest post: {_stats_line(latest)}", _snippet(_own_words(latest))))
     for item, post, comment in entries:
         name, desc = _inbox_row(item, post, comment)
         rows.append((("New: " if not item.get("read") else "") + name, desc))
@@ -2552,7 +2578,7 @@ def _open_own_post(anchor_si, post_id):
     if post is None:
         return
     r = post.get("reception") or {}
-    body = '"' + _snippet(_shown(post), 240) + '"\n\n' + _stats_line(post)
+    body = '"' + _snippet(_own_words(post), 240) + '"\n\n' + _stats_line(post)
     if r.get("follower_delta"):
         d = int(r["follower_delta"])
         body += f", {'+' if d > 0 else '-'}{_fmt(abs(d))} followers"
@@ -2578,7 +2604,7 @@ def _open_item(anchor_si, item, post, comment):
     target_si = _resolve(comment.get("from_id")) if comment else None
     hf = _first(household_si)
     head = f"{hf}'s post" if post.get("author_id") == str(household_si.sim_id) else f"{post.get('author_name')}'s post"
-    body = f"{head}: \"{_snippet(_shown(post), 200)}\""
+    body = f"{head}: \"{_snippet(_own_words(post), 200)}\""
     if post.get("is_player"):
         body += f"\n{_stats_line(post)}"
     body += "\n\n" + "\n".join(_thread_lines(post, limit=8))
@@ -2676,6 +2702,6 @@ def debug_summary(limit=8):
                    f"({'+' if gained >= 0 else ''}{_fmt(gained)} over the last {len(hist)} post(s)), "
                    f"{len(prof.get('fans') or [])} named fan(s)")
     for p in data["posts"][-limit:]:
-        out.append(f"  [{p.get('audience')}] {p.get('author_name')}: {_snippet(_shown(p), 70)} "
+        out.append(f"  [{p.get('audience')}] {p.get('author_name')}: {_snippet(_own_words(p), 70)} "
                    f"({_stats_line(p)})")
     return out

@@ -2785,103 +2785,104 @@ def _show_threads(anchor_sim, page=0):
         return False
 
 
-def _text_from_thread(anchor_sim, thread, back=None):
-    """The message box for one thread. Canceling returns to the thread."""
-    from . import thread_send
-
-    def _reopen():
-        _show_thread(anchor_sim, thread, back=back)
-
-    def _send(message):
-        problem = thread_send.send(anchor_sim, thread, message)
-        _log(f"Messages: text to {thread['title']}" + (f" not sent: {problem}" if problem else ""))
-        if problem:
-            notifications.show("Llamafone", problem)
-            _reopen()
-
-    contacts = [{"sim_info": si, "name": name} for si, name in thread_send.target(anchor_sim, thread)["sims"]]
-
-    def _open(initial=""):
-        on_message = _send_when_ready(_open, _send)
-        if thread["kind"] == "group":
-            return _show_group_message_input(anchor_sim, contacts, on_message, on_cancel=_reopen, initial=initial)
-        return _show_message_input("text", anchor_sim, contacts[0], on_message, on_cancel=_reopen, initial=initial)
-    if not contacts or not _open():
-        notifications.show_error("Couldn't open the message dialog.")
+_EARLIER_BUTTON = 4242   # any number the game's own OK / Cancel / Close don't use
 
 
-def _show_thread(anchor_sim, thread, page=0, back=None):
-    """One thread as a chat, oldest at top, newest at the bottom. Long
-    threads are split into pages (page 0 = newest); 'Earlier messages'
-    goes back. Back returns to the thread list (`back`), or closes when
-    opened from the Relationships panel. The newest page has the button to
-    text them; a dialog has two buttons, so when there are earlier messages
-    too, both are behind More."""
+def _show_thread(anchor_sim, thread, page=0, back=None, draft=""):
+    """One thread as a chat, oldest at top, newest at the bottom, with a box
+    to text them right there on every page: Send, Back, and Earlier messages
+    when there are any. Long threads are split into pages (page 0 = newest).
+    Back returns to the thread list (`back`), or closes when opened from the
+    Relationships panel. `draft` is what the player had typed. When they
+    can't be texted, there's no box, and a line says why."""
     from . import messages, thread_send
     try:
         from sims4.localization import LocalizationHelperTuning
-        from ui.ui_dialog import UiDialogOkCancel
+        from ui.ui_dialog import UiDialogOkCancel, UiDialogResponse
+        from ui.ui_dialog_generic import UiDialogTextInputOkCancel
+        raw = LocalizationHelperTuning.get_raw_text
 
-        pages = messages.pages(thread) or [[]]
+        to = thread_send.target(anchor_sim, thread)
+        can_text = bool(to["label"])
+        # Shorter pages with a text box, so the box isn't pushed off screen.
+        pages = (messages.pages(thread, messages.TYPING_PAGE_MESSAGES, messages.TYPING_PAGE_CHARS) if can_text
+                 else messages.pages(thread)) or [[]]
         page = max(0, min(page, len(pages) - 1))
         has_earlier = page + 1 < len(pages)
         text = messages.render(pages[page], getattr(anchor_sim, "first_name", "") or "")
         if not pages[page]:
             text = f"No texts with {thread['title'].split(' ')[0]} yet."
-        to = thread_send.target(anchor_sim, thread) if page == 0 else {"label": None, "note": None}
-        if to["note"]:
+        if to["note"] and page == 0:
             text += f'<p align="center"><br><font size="11">{messages._esc(to["note"])}</font></p>'
         title = thread["title"]
         if len(pages) > 1:
             title += f" ({page + 1}/{len(pages)})"
 
-        if to["label"] and has_earlier:
-            ok_label, cancel_label = "More...", "Back"
-        elif to["label"]:
-            ok_label, cancel_label = to["label"], "Back" if back else "Close"
+        class _ThreadDialog(UiDialogTextInputOkCancel):
+            def on_text_input(self, text_input_name='', text_input=''):
+                self.text_input_responses[text_input_name] = text_input
+                return True
+
+            def build_msg(self, text_input_overrides=None, additional_tokens=(), **kwargs):
+                msg = super().build_msg(additional_tokens=additional_tokens, **kwargs)
+                ti = msg.text_input.add()
+                ti.text_input_name = _MESSAGE_INPUT
+                ti.height = 60
+                if draft:
+                    ti.initial_value = raw(draft)
+                return msg
+
+        if can_text:
+            ok_label, cancel_label = "Send", "Back" if back or page else "Close"
         elif has_earlier:
             ok_label, cancel_label = "Earlier messages", "Back"
         else:
             ok_label, cancel_label = "Back", "Close"
-        loc_title = LocalizationHelperTuning.get_raw_text(title)
-        loc_text = LocalizationHelperTuning.get_raw_text(text)
-        loc_ok = LocalizationHelperTuning.get_raw_text(ok_label)
-        loc_cancel = LocalizationHelperTuning.get_raw_text(cancel_label)
-        dialog = UiDialogOkCancel.TunableFactory().default(
+        loc_title, loc_text, loc_ok, loc_cancel = raw(title), raw(text), raw(ok_label), raw(cancel_label)
+        dialog = (_ThreadDialog if can_text else UiDialogOkCancel).TunableFactory().default(
             anchor_sim,
             title=lambda *_a, **_kw: loc_title,
             text=lambda *_a, **_kw: loc_text,
             text_ok=lambda *_a, **_kw: loc_ok,
             text_cancel=lambda *_a, **_kw: loc_cancel,
         )
+        if can_text and has_earlier:
+            loc_earlier = raw("Earlier messages")
+            dialog.set_responses((UiDialogResponse(
+                dialog_response_id=_EARLIER_BUTTON, text=lambda *_a, **_kw: loc_earlier,
+                ui_request=UiDialogResponse.UiDialogUiRequest.NO_REQUEST),))
 
-        def _go_back():
+        def _go_back(typed=""):
             # From an earlier page, Back means newer messages; from the
             # newest page, it's the thread list (or nothing).
             if page > 0:
-                _show_thread(anchor_sim, thread, page - 1, back)
+                _show_thread(anchor_sim, thread, page - 1, back, typed)
             elif back:
                 back()
 
-        def _more():
-            from . import social
-            social._picker(
-                anchor_sim, thread["title"], "",
-                [(to["label"], "Send a new text."), ("Earlier messages", f"Page 2 of {len(pages)}.")],
-                lambda i: (_show_thread(anchor_sim, thread, 1, back) if i
-                           else _text_from_thread(anchor_sim, thread, back)),
-                cancel="Back", on_cancel=lambda: _show_thread(anchor_sim, thread, 0, back))
+        def _send(message):
+            problem = thread_send.send(anchor_sim, thread, message)
+            _log(f"Messages: text to {thread['title']}" + (f" not sent: {problem}" if problem else ""))
+            if problem:
+                notifications.show("Llamafone", problem)
+                _reopen(message)
+
+        def _reopen(message=""):
+            _show_thread(anchor_sim, thread, page, back, message)
 
         def _on_response(response_dialog):
             try:
                 accepted = getattr(response_dialog, "accepted", False)
-                if to["label"]:
-                    if not accepted:
-                        _go_back()
-                    elif has_earlier:
-                        _more()
+                if can_text:
+                    typed = str((getattr(response_dialog, "text_input_responses", None) or {}).get(_MESSAGE_INPUT, "") or "").strip()
+                    if getattr(response_dialog, "response", None) == _EARLIER_BUTTON:
+                        _show_thread(anchor_sim, thread, page + 1, back, typed or draft)
+                    elif not accepted:
+                        _go_back(typed or draft)
+                    elif typed:
+                        _send_when_ready(_reopen, _send)(typed)
                     else:
-                        _text_from_thread(anchor_sim, thread, back)
+                        _reopen()   # Send with an empty box
                 elif has_earlier:
                     if accepted:
                         _show_thread(anchor_sim, thread, page + 1, back)
@@ -2894,7 +2895,12 @@ def _show_thread(anchor_sim, thread, page=0, back=None):
                 _log_exc("thread: on_response failed")
 
         dialog.add_listener(_on_response)
-        dialog.show_dialog()
+        icon = to["sims"][0][0] if can_text and thread["kind"] != "group" else None
+        if icon is not None:
+            from distributor.shared_messages import IconInfoData
+            dialog.show_dialog(icon_override=IconInfoData(obj_instance=icon))
+        else:
+            dialog.show_dialog()
         return True
     except Exception:
         _log_exc("_show_thread outer failure")

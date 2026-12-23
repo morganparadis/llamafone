@@ -43,7 +43,8 @@ from . import save_id as _save_id
 
 _FILENAME = "CoreMemories.json"
 _TICKS_PER_DAY = 1500 * 60 * 24
-_PROMPT_MAX = 8            # per pair in a prompt, pinned first
+_BIG = ("wedding", "birth", "death", "marriage_ended", "trip")   # in every prompt, however many there are
+_PROMPT_MAX = 8            # of the others, per pair in a prompt, pinned first
 _MAX_CHARS = 240
 _SAME_EVENT_DAYS = 3.0     # same people + same kind this close = one event
 _POPUP_DAYS = 1.0          # older events are added quietly
@@ -659,8 +660,9 @@ def _undone(m):
 
 def format_for_prompt(contact_si, recipient_si):
     """The core memories a contact shares with the household sim, for every
-    call / text / reply between them. Pinned first when there are more than
-    fit; listed oldest to newest."""
+    call / text / reply between them. Weddings, births, deaths, and trips are
+    always there; of the rest, pinned first when there are more than fit.
+    Listed oldest to newest."""
     if not enabled() or contact_si is None or recipient_si is None:
         return ""
     sync()
@@ -669,7 +671,8 @@ def format_for_prompt(contact_si, recipient_si):
             if (m.get("ticks") is None or now is None or m["ticks"] <= now) and not _undone(m)]
     if not mems:
         return ""
-    picked = sorted(mems, key=lambda m: not m.get("pinned"))[:_PROMPT_MAX]
+    picked = [m for m in mems if m.get("kind") in _BIG]
+    picked += sorted((m for m in mems if m.get("kind") not in _BIG), key=lambda m: not m.get("pinned"))[:_PROMPT_MAX]
     picked.sort(key=lambda m: -1 if m.get("ticks") is None else m["ticks"])
     cn, rn = getattr(contact_si, "first_name", "They"), getattr(recipient_si, "first_name", "They")
     lines = [f"Core memories {cn} and {rn} share (both lived these and will never forget them):"]
@@ -725,10 +728,11 @@ def open_list(anchor_si, contact_si, on_back=None):
         else:
             _open_one(anchor_si, contact_si, mems[i - 1], on_back)
 
-    text = "The AI sees up to 8 of these in every call and text between them, pinned ones first."
+    text = (f"{a} and {b} never forget these. Weddings, births, deaths, and trips are in every call and text between "
+            f"them, plus up to {_PROMPT_MAX} others, pinned ones first.")
     if not enabled():
         text = "Core memories are turned off in Settings > Texts & replies, so the AI doesn't see these."
-    if not social._picker(anchor_si, f"Core memories: {a} & {b}", text, rows, _pick, ok="Open", cancel="Back", on_cancel=back):
+    if not social._picker(anchor_si, "Core memories", text, rows, _pick, ok="Open", cancel="Back", on_cancel=back):
         notifications.show("Llamafone", "Couldn't open core memories. Please try again.")
         back()
 
@@ -743,9 +747,13 @@ def _open_one(anchor_si, contact_si, m, on_back):
     from . import social
     reopen = lambda: open_list(anchor_si, contact_si, on_back)
     others = [n for i, n in (m.get("members") or {}).items() if i not in (str(anchor_si.sim_id), str(contact_si.sim_id))]
-    body = m["text"] + (f"\n\nAlso remembered by {', '.join(others)}. Changes apply to them too." if others else "")
+    body = m["text"]
+    if others and m.get("kind") == "trip":     # the text already names everyone who went
+        body += "\n\nEveryone on the trip remembers it, so changes apply to all of them."
+    elif others:
+        body += f"\n\n{', '.join(others)} {'remembers' if len(others) == 1 else 'remember'} this too, so changes apply to them as well."
     rows = [("Edit...", "Change the wording."),
-            ("Unpin" if m.get("pinned") else "Pin", "Pinned memories are always included first."),
+            ("Unpin" if m.get("pinned") else "Pin", "Pinned memories come first when there are too many to include."),
             ("Remove", "They forget it, and it won't be added again.")]
 
     def _pick(i):

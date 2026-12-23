@@ -279,9 +279,11 @@ class Runner:
                     count, ok = (len(g.shown), len(g.requests)), random.random() < 0.8
                     row = random.randrange(len(d.rows)) if d.rows and ok else None
                     typed = random.choice(["hello there", "hello there", "7", ""]) if d.inputs else None
-                    trail.append(f"{d.title[:40]!r} > " + (d.cancel if not ok else d.ok + (f" [{d.rows[row].name[:40] or 'a sim'}]" if d.rows else "")
+                    extra = random.randrange(len(d.extra)) if d.extra and random.random() < 0.4 else None
+                    ok = ok and extra is None
+                    trail.append(f"{d.title[:40]!r} > " + (d.extra[extra].text if extra is not None else d.cancel if not ok else d.ok + (f" [{d.rows[row].name[:40] or 'a sim'}]" if d.rows else "")
                                                            + (f" [types {typed!r}]" if d.inputs else "")))
-                    d.press(ok, row, typed)
+                    d.press(ok, row, typed, extra)
                     g.run(30)
                     if ok and (row is not None or typed) and not g.screen and (len(g.shown), len(g.requests)) == count:
                         stuck.append("nothing happened after " + " | ".join(trail[-3:]))
@@ -294,8 +296,10 @@ def one_run(a):
     import simgame
     g = simgame.Game(a.world, code=a.code)
     try:
+        # Before the features run: they change scores.
+        differences = g.differences() if a.part in (None, "0") and not a.code else []
         results = Runner(g, a.sims, a.pick).run(a.part)
-        return {"results": results, "missing": simgame.MISSING, "differences": g.differences() if a.part in (None, "0") and not a.code else [],
+        return {"results": results, "missing": simgame.MISSING, "differences": differences,
                 "errors": g.world.get("errors") or {}, "world": {"sims": len(g.sims), "version": g.world.get("version")}}
     finally:
         g.close()

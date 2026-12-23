@@ -19,6 +19,7 @@ import heapq
 import itertools
 import json
 import os
+import random
 import re
 import shutil
 import sys
@@ -227,6 +228,7 @@ class Sim(Thing):
         fam = d.get("family") or {}
         self.genealogy = types.SimpleNamespace(
             get_family_relationship=lambda i: fam.get({1: "mother", 2: "father"}.get(int(i))),
+            get_parent_sim_ids_gen=lambda: iter([i for i in (fam.get("mother"), fam.get("father")) if i]),
             get_children_sim_ids_gen=lambda: iter(fam.get("children") or ()))
         self.relationship_tracker = None if d.get("relationships", {}) is None else Relationships(self, d.get("relationships"))
         self.pregnancy_tracker = types.SimpleNamespace(
@@ -235,7 +237,16 @@ class Sim(Thing):
         self.get_mood = lambda: _named(d["mood"]) if d.get("mood") else None
         self.get_active_buff_types = lambda: [_named(b) for b in d.get("buffs") or ()]
         self.get_sim_instance = lambda **_k: None if not d.get("here") else types.SimpleNamespace(
-            zone_id=d["here"], sim_info=self, sim_id=self.sim_id, inventory_component=[])
+            zone_id=d["here"], sim_info=self, sim_id=self.sim_id, inventory_component=[],
+            _phone_affordances=tuple(type(n, (), {}) for n in ("photography_TakeSelfie_CellPhone", "photography_TakePhoto_CellPhone")),
+            push_super_affordance=lambda action, target, context: self._snap())
+
+    def _snap(self):
+        """The camera: one photo, taken at once, not yet in any save file."""
+        ph = self.game.photos
+        ph._new.setdefault((ph._load_number(), self.sim_id), []).append("%016x" % random.getrandbits(62))
+        self.game.social._timer(1.5, lambda: ph._offer(self))
+        return True
 
     @property
     def household(self):
@@ -250,6 +261,7 @@ class Dialog:
     def __init__(self, owner, **k):
         self.owner, self.k, self.rows, self.listeners = owner, k, [], []
         self.text_input_responses, self.picked_results, self.accepted, self.inputs = {}, (), None, []
+        self.extra, self.response = (), None
 
     @classmethod
     def TunableFactory(cls):
@@ -262,6 +274,7 @@ class Dialog:
     title, text = property(lambda s: s._say("title")), property(lambda s: s._say("text"))
     ok, cancel = property(lambda s: s._say("text_ok")), property(lambda s: s._say("text_cancel"))
 
+    def set_responses(self, responses): self.extra = tuple(responses)
     def add_row(self, row): self.rows.append(row)
     def add_listener(self, fn): self.listeners.append(fn)
     def on_text_input(self, text_input_name='', text_input=''): return True
@@ -284,16 +297,26 @@ class Dialog:
 
     buttons = True
 
-    def press(self, ok=True, row=None, text=None):
-        """OK (with a row picked or something typed), or Cancel."""
+    def press(self, ok=True, row=None, text=None, extra=None):
+        """OK (with a row picked or something typed), Cancel, or `extra`:
+        the number of an extra button."""
         self.game.screen.remove(self)
-        self.accepted = ok
+        self.accepted = ok = ok and extra is None
+        self.response = self.extra[extra].id if extra is not None else None
         if ok and row is not None:
             self.picked_results = (self.rows[row].option_id,)
         if ok and self.inputs:
             self.on_text_input(self.inputs[0].text_input_name, self.inputs[0].initial_value if text is None else text)
         for fn in list(self.listeners):
             fn(self)
+
+
+class _Response:
+    """An extra button on a pop-up."""
+    UiDialogUiRequest = types.SimpleNamespace(NO_REQUEST=0)
+
+    def __init__(self, dialog_response_id=0, text=None, ui_request=0):
+        self.id, self.text = dialog_response_id, str(text())
 
 
 class _Notification(Dialog):
@@ -494,7 +517,7 @@ class Game:
         raw = types.SimpleNamespace(get_raw_text=lambda s: s if isinstance(s, str) else str(s))
         module("sims4.localization", LocalizationHelperTuning=raw)
         module("ui")
-        module("ui.ui_dialog", UiDialogOkCancel=Dialog, UiDialogOk=Dialog, PhoneRingType=types.SimpleNamespace(RING=1, BUZZ=2))
+        module("ui.ui_dialog", UiDialogResponse=_Response, UiDialogOkCancel=Dialog, UiDialogOk=Dialog, PhoneRingType=types.SimpleNamespace(RING=1, BUZZ=2))
         module("ui.ui_dialog_notification", UiDialogNotification=_Notification)
         module("ui.ui_dialog_generic", UiDialogTextInputOkCancel=Dialog)
         module("ui.ui_dialog_picker", UiItemPicker=Dialog, UiSimPicker=Dialog, BasePickerRow=_Row, SimPickerRow=_Row)
@@ -502,6 +525,9 @@ class Game:
         module("distributor.shared_messages", IconInfoData=lambda **k: types.SimpleNamespace(**k))
         module("objects", ALL_HIDDEN_REASONS=3)
         module("interactions")
+        module("interactions.context", InteractionContext=type("InteractionContext", (), {
+            "SOURCE_SCRIPT_WITH_USER_INTENT": 10, "__init__": lambda self, *a, **k: None}))
+        module("interactions.priority", Priority=types.SimpleNamespace(Low=1, High=2, Critical=3))
         module("interactions.base")
         module("interactions.base.super_interaction", SuperInteraction=_Interaction)
         module("event_testing")
@@ -558,6 +584,12 @@ class Game:
         self.notifications._open_url_in_browser = lambda url: True
         self.moodlets.apply_mood = lambda si, mood, reason=None, *a, **k: self.moods.append((getattr(si, "sim_id", None), mood)) or True
         self.relationship_impact._get_tracks = lambda: (_named("LTR_Friendship_Main"), _named("LTR_Romance_Main"))
+        # A new photo can't be read at first; the game "saves" soon after.
+        asked = set()
+        self.photos._from_game = lambda tex: None
+        self.photos._from_save_file = lambda tex: b"\xff\xd8\xff\xe0photo" if tex in asked else asked.add(tex)
+        self.photos._saves_stamp = itertools.count().__next__
+        self.dating._friendship_track_tunable = lambda: _named("LTR_Friendship_Main")
         self.social.fame_rank = lambda si: (getattr(si, "raw", None) or {}).get("fame") or 0
         self.social._add_fame = lambda *a, **k: None
         ms = self.milestones

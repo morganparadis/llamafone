@@ -458,10 +458,12 @@ def install_hook():
                 return result
             cleaned = _clean_bit_name(bit_to_add)
             # args: notify_client, pending_bits, force_add, from_load, ...
-            if not (kwargs.get("from_load") or (len(args) > 3 and args[3])):
+            # The game files a sentiment under the sim it's ABOUT: here the
+            # target has the feeling (relationship_track.pyc on_add).
+            if result and not (kwargs.get("from_load") or (len(args) > 3 and args[3])):
                 try:
                     from . import moments
-                    moments.on_feeling(actor_sim_id, target_sim_id, cleaned)
+                    moments.on_feeling(target_sim_id, actor_sim_id, cleaned)
                 except Exception as e:
                     _log(f"moments.on_feeling: {type(e).__name__}: {e}")
             # Only "Just X'd" / "Recently Y'd" / "Greeted" / "Social

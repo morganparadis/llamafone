@@ -259,7 +259,7 @@ def _read_relationship_for_target(rt, target_sim_id, sim_manager):
         this is:
 
           sentimentBit_Actor_BitterAt_Target_LT_PhoneBreakup
-            -> "You feel Bitter At Phone Breakup toward them"
+            -> "They feel Bitter At Phone Breakup toward you"
           romantic_Target_CheatedWith_Actor
             -> "They Cheated With you"
           RomanticCombo_BadRomance (no Actor/Target)
@@ -267,7 +267,8 @@ def _read_relationship_for_target(rt, target_sim_id, sim_manager):
 
         Actor = the tracker owner (who we're building the message FROM
         in this call). Target = the other sim. Whichever appears
-        first in the bit name is the subject of the action/feeling.
+        first in the bit name is the subject of the action. Sentiments are
+        the other way around (below).
         """
         import re as _re
         lbn_stripped = bn.lower().replace("_", "").replace("-", "")
@@ -283,6 +284,13 @@ def _read_relationship_for_target(rt, target_sim_id, sim_manager):
         else:
             direction = None
         is_sentiment = bn_lc.startswith("sentimentbit") or bn_lc.startswith("sentiment_")
+        # The game files a sentiment under the sim it's ABOUT, so one found
+        # under you is the other sim's feeling toward you. Checked in
+        # relationship_track.pyc on_add (it adds the bit for sim_id_b, and
+        # sim_id_a has the feeling) and in a real save: "grown-ups are cool"
+        # sits under the older sim.
+        if is_sentiment and direction:
+            direction = "they_you" if direction == "you_them" else "you_them"
         # Strip one common prefix (longest / most specific first).
         s = bn
         for prefix in (

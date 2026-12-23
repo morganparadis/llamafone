@@ -216,7 +216,7 @@ def pages(thread, max_messages=PAGE_MESSAGES, max_chars=PAGE_CHARS):
 
 def _hide_desc(text):
     """The AI's description of a photo is for the AI, not the player."""
-    return re.sub(r"\[photo: [^\]]*\]", "[photo]", text or "")
+    return re.sub(r"\[photo: [^\]\n…]*(?:\]|…|$)", "[photo]", text or "", flags=re.M)
 
 
 def _esc(text):

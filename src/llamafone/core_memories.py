@@ -510,7 +510,12 @@ def add_moment(text, members, ticks, key):
             data = _load(path)
             if data is None:
                 return False
-            old = [m for m in data["memories"] if m.get("kind") == "moment" and m.get("ticks") is not None and m["ticks"] <= ticks]
+            moments = [m for m in data["memories"] if m.get("kind") == "moment" and m.get("ticks") is not None]
+            undone = next((m for m in moments if m["ticks"] > ticks and m.get("source") == source
+                           and ids == set(m.get("members") or {})), None)
+            if undone is not None and undone.get("removed"):
+                return False
+            old = [m for m in moments if m["ticks"] <= ticks]
             known = [set(m.get("members") or {}) for m in old if m.get("source") == source]
             pairs = [{a, b} for a in ids for b in ids if a < b and household & {a, b}]
             if all(any(p <= k for k in known) for p in pairs):
@@ -519,7 +524,12 @@ def add_moment(text, members, ticks, key):
                                and not str(m.get("source")).startswith("moment:feeling:") for m in old):
                 _log(f"a second everyday moment in one day, not kept: {text}")
                 return False
-            data["memories"].append(_entry("moment", text, members, ticks, source=source))
+            if undone is not None:         # it happens again, now for real: one memory, not two
+                undone["ticks"] = ticks
+                if not undone.get("edited"):
+                    undone["text"] = text
+            else:
+                data["memories"].append(_entry("moment", text, members, ticks, source=source))
             if not _save(data, path):
                 return False
         _log(f"moment: {text}")

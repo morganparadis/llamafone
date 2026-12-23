@@ -204,11 +204,12 @@ pkg.journal, pkg.group_texts = journal, gt
 NOTES = []
 pkg.notifications = mod("llamafone.notifications", show=lambda t, m, output=None: NOTES.append(m),
                         show_error=lambda m, *a, **k: NOTES.append("ERROR: " + m))
+DONE = []
 SENT, DEAD, KIDS, STRANGERS = [], set(), set(), set()
 phone = mod("llamafone.phone", _is_phone_eligible=lambda si: si.sim_id not in KIDS, _is_ghost=lambda si: si.sim_id in DEAD,
             _resolve_sim_info=lambda sid: SIMS.get(int(sid)),
             contact_for_sim_info=lambda me, si: {"sim_info": si, "name": f"{si.first_name} {si.last_name}"},
-            send_text=lambda c, m, sender_si=None: SENT.append(("text", sender_si.first_name, c["name"], m)),
+            send_text=lambda c, m, sender_si=None, callback=None: (SENT.append(("text", sender_si.first_name, c["name"], m)), DONE.append(callback)),
             send_group_text=lambda cs, m, sender_si=None: SENT.append(("new group", sender_si.first_name, [c["name"] for c in cs], m)),
             generate_group_reply=lambda m, group_id=None: SENT.append(("group", group_id, m)),
             _group_runtime_lock=threading.RLock(), _group_runtime_state={})
@@ -397,12 +398,20 @@ chk("group texts off: group thread is read-only and says why", (th.ok, th.cancel
 SETTINGS.clear()
 
 box = open_thread("Olivia Eriksen")
+press(box, False, typed="half typed"); box = open_thread("Olivia Eriksen")
+chk("Back to the list and in again: still there", initial(box) == "half typed")
+for f in box.listeners: f(types.SimpleNamespace(accepted=False, response=-1, picked_results=[], text_input_responses={}))
+chk("X closes, whatever was kept stays", last() is box); box = open_thread("Olivia Eriksen"); chk("...", initial(box) == "half typed")
+press(box, False, typed=""); box = open_thread("Olivia Eriksen")
 chk("the thread itself is the message box, empty", has_box(box) and initial(box) == "")
 press(box, True, typed="  ")
 chk("Send with nothing typed keeps the thread open", last().title == "Olivia Eriksen" and last() is not box and not SENT)
 press(last(), False)
 chk("...whose Back still goes to the list", last().title == "Messages")
 press(box, True, typed="lunch?")
+sent = list(SENT); DONE[-1](None, "no connection"); chk("the AI call failed: the words are back in the box", initial(open_thread("Olivia Eriksen")) == "lunch?")
+press(last(), False, typed="")
+SENT[:] = sent
 chk("sent from the sim whose messages are open", SENT == [("text", "Francesca", "Olivia Eriksen", "lunch?")])
 
 # Not set up: found out on send, and what they typed is kept.

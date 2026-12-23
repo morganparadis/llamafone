@@ -336,7 +336,7 @@ b.extra["Post publicly"]("hi all"); b.extra["Post to friends"]("")
 chk("post: one press", OUT == [("post", "public", H1, JPG, "hi all"), ("post", "friends", H1, JPG, "")], OUT)
 OUT.clear(); b.submit("look"); chk("text: then who", len(WHO) == 1 and not OUT)
 WHO[-1][1](); chk("backing out of who: the box again, words kept", BOX[-1].initial == "look" and BOX[-1].title == b.title)
-WHO[-1][0]({"name": "Apollo Woodruff"}); chk("text goes out", OUT == [("text", "Apollo Woodruff", H1, JPG, "look")], OUT)
+WHO[-1][0]({"name": "Apollo Woodruff", "sim_info": APOLLO}); chk("text goes out", OUT == [("text", "Apollo Woodruff", H1, JPG, "look")], OUT)
 real_enabled, social.enabled = social.enabled, lambda: False
 ph._ready(FRAN, T1); chk("Llamagram off: only Text it", BOX[-1].names == []); social.enabled = real_enabled
 
@@ -346,13 +346,35 @@ ph._ready(FRAN, T1); chk("unreadable: the box still opens", BOX[-1].title == "Se
 BOX[-1].extra["Post to friends"]("later")
 chk("...and says when it goes", not OUT and len(POP) == 1 and "next time you save" in POP[0] and len(TIMERS) == 1, POP)
 tries = []; ph.image = lambda t: tries.append(t) or JPG
+WAIT = lambda: (ph._load() or {}).get("waiting") or []
+chk("...and it is kept with the save", len(WAIT()) == 1 and WAIT()[0]["words"] == "later")
 TIMERS.pop()(); chk("no save since: not read again", not tries and not OUT and len(TIMERS) == 1)
 open(SAVES + "/Slot_00000009.save", "wb").write(b"new"); TIMERS.pop()()
-chk("the game saved: it goes, once", OUT == [("post", "friends", T1, JPG, "later")] and not TIMERS and len(POP) == 1, OUT)
+chk("not read while the game may still be writing", not tries and not OUT)
+TIMERS.pop()()
+chk("the game saved: it goes, once", OUT == [("post", "friends", H1, JPG, "later")] and not WAIT() and len(POP) == 1, OUT)
+TIMERS.pop()(); chk("nothing left to wait for: stops looking", not TIMERS)
 os.remove(SAVES + "/Slot_00000009.save")
 ph.image = lambda t: None; ph._ready(FRAN, T1); BOX[-1].extra["Post to friends"]("x"); OUT.clear()
-real_switched, ph.switched = ph.switched, lambda b: True
-ph.image = lambda t: JPG; TIMERS.pop()(); chk("another save loaded: dropped", not OUT and not TIMERS); ph.switched = real_switched
+ph.image = lambda t: JPG; open(SAVES + "/Slot_00000009.save", "wb").write(b"exit"); SAVE[0] = None
+for _ in range(3): TIMERS.pop()()
+chk("saved on the way out: nothing sent on the loading screen", not OUT and len(TIMERS) == 1)
+SAVE[0] = "Slot_00000001"; TIMERS.clear(); ph.resume_waiting(); chk("...and picked up when the save is back", len(TIMERS) == 1)
+TIMERS.pop()(); TIMERS.pop()(); chk("...sent once", OUT == [("post", "friends", H1, JPG, "x")] and not WAIT(), OUT); TIMERS.clear()
+real_contact, phone.contact_for_sim_info = phone.contact_for_sim_info, lambda si, o: {"name": o.first_name, "sim_info": o}
+def hold(words):
+    ph.image = lambda t: None; ph._ready(FRAN, T1); BOX[-1].submit(words); WHO[-1][0]({"name": "Apollo", "sim_info": APOLLO}); OUT.clear(); POP.clear()
+def saved(n): open(SAVES + "/Slot_00000009.save", "wb").write(b"z" * n); TIMERS.pop()(); TIMERS.pop()()
+hold("for Apollo"); ph.image = lambda t: JPG; saved(3); chk("a waiting text", OUT == [("text", "Apollo", H1, JPG, "for Apollo")], OUT); TIMERS.clear()
+hold("lost"); ph._held.clear(); TIMERS.clear(); ph.resume_waiting(); TIMERS.pop()(); TIMERS.pop()()
+chk("not in the save after a restart: waits for one more save", len(WAIT()) == 1 and not POP)
+saved(5); chk("...then says it can't, with the words", not WAIT() and not OUT and len(POP) == 1 and "lost" in POP[0], POP); TIMERS.clear()
+hold("old words"); d = ph._load(); d["waiting"][0]["tex"] = "ff"; d["photos"]["ff"] = {}; ph._set_aside(d, "ff"); chk("its id now belongs to a new picture: never sent with that", d["waiting"] == [] and "old words" in POP[-1], POP)
+ph._save(dict(ph._load(), waiting=[])); TIMERS.clear(); phone.contact_for_sim_info = real_contact; os.remove(SAVES + "/Slot_00000009.save")
+ui._show_recipient_picker = lambda *a, **k: False
+ph.image = lambda t: JPG; ph._ready(FRAN, T1); n = len(BOX); BOX[-1].submit("keep me"); chk("the list of people didn't open: words kept", len(BOX) == n + 1 and BOX[-1].initial == "keep me")
+ui._show_recipient_picker = lambda kind, si, picked, on_cancel=None: WHO.append((picked, on_cancel))
+chk("brackets in a description can't leak it", ph.clean_desc("a [SALE] sign") == "a (SALE) sign")
 ph._new[(phone._load_epoch, 1)] = [ph._hex(T1), ph._hex(T2)]; real_offer(FRAN)
 chk("several photos: pick one, newest first", PICK[-1][1] == ["Photo of Miley and Bea", "Selfie with Apollo"], PICK[-1])
 PICK[-1][3](1); chk("...then the same box", BOX[-1].title == "Selfie with Apollo")

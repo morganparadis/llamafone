@@ -1647,7 +1647,8 @@ try:
     def cmd_journal(_connection=None):
         output = sims4.commands.CheatOutput(_connection)
         text = journal.format_recent_for_display(n=10)
-        output(text)
+        from . import messages
+        output(messages._hide_desc(text))
 
     @sims4.commands.Command("llama.journal_sim", command_type=sims4.commands.CommandType.Live)
     def cmd_journal_sim(first_name: str = None, last_name: str = None, _connection=None):
@@ -1669,7 +1670,8 @@ try:
             except Exception:
                 date_str = "?"
             label = e.get("type", "note").replace("_", " ").title()
-            preview = e.get("content", "").strip()[:400]
+            from . import messages
+            preview = messages._hide_desc(e.get("content", "")).strip()[:400]
             output(f"\n[{date_str}] {label}")
             output(preview)
 

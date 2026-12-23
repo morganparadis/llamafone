@@ -4921,12 +4921,12 @@ def send_text(contact, player_message, callback=None, output=None,
     )
 
 
-def send_call(contact, player_topic, callback=None, output=None):
+def send_call(contact, player_topic, callback=None, output=None, sender_si=None):
     """
     Call a specific sim about a topic. The player describes what they want
     to talk about, and the sim responds in character.
     """
-    main_si = sim_context.get_main_sim_info()
+    main_si = sender_si or sim_context.get_main_sim_info()
     main_name = main_si.first_name if main_si else "your Sim"
     other_name = contact["name"]
 

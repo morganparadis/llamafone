@@ -105,11 +105,19 @@ busy(None); go(80); chk("felt by both", mems()[0]["text"].endswith("came away fe
 # --- wording ---
 fresh(); chk("three", play(FISH, WALT, MILEY, MAX) == ["Walt took Max and Miley fishing at Lakeside in Granite Falls one afternoon. All of them were happy."] or
              [m["text"] for m in mems()] == ["Walt took Miley and Max fishing at Lakeside in Granite Falls one afternoon. All of them were happy."], mems())
-fresh(); t = play("Chess_MultiPlayer", WALT, FRAN); chk("two adults: together", t[0].startswith("Walt Hansen and Francesca Hansen played chess together at"), t)
-fresh(); ZONE.id = 100; mo.poll(); t = play("Campfire_Roast", FRAN, MILEY); chk("at home", "sat around a fire with Miley Hansen at home one" in t[0], t)
-fresh(); ZONE.id = 200; mo.poll(); t = play("Campfire_Roast", WALT, FRAN); chk("at their place", " at Walt's place one" in t[0], t); ZONE.id = 300
-fresh(); t = play("Interaction_ReadtoChild", WALT, target=MILEY.sim, minutes=40); chk("one reads, the other listens", t and t[0].startswith("Walt Hansen read Miley Hansen a story"), t)
-fresh(); chk("two adults and a story: who read it isn't known, so nothing", play("Interaction_ReadtoChild", WALT, FRAN, MILEY, minutes=40) == [])
+fresh(); t = play("Chess_Social", WALT, FRAN); chk("two adults: together", t[0].startswith("Walt Hansen and Francesca Hansen played chess together at"), t)
+fresh(); ZONE.id = 100; mo.poll(); t = play("campfire_RoastMarshmallows", FRAN, MILEY); chk("at home", "sat around a fire with Miley Hansen at home one" in t[0], t)
+fresh(); ZONE.id = 200; mo.poll(); t = play("campfire_RoastMarshmallows", WALT, FRAN); chk("at their place", " at Walt's place one" in t[0], t); ZONE.id = 300
+fresh(); t = play("book_social_read_to_children", WALT, target=MILEY.sim, minutes=40); chk("one reads, the other listens", t and t[0].startswith("Walt Hansen read Miley Hansen a story"), t)
+fresh(); chk("two readers: nothing", play("book_social_read_to_children", WALT, FRAN, MILEY, minutes=40) == [])
+fresh(); t = play("book_social_read_to_children_fromAutoPicker", MAX, target=MILEY.sim, minutes=40); chk("a teen reads to a child", t and t[0].startswith("Max Hansen read Miley Hansen a story"), t)
+fresh(); t = play("Solo_Stargazing", WALT, MILEY); chk("by day: clouds", t and "watched the clouds with Miley Hansen" in t[0], t)
+fresh(); NOW[0] += 8 * 60 * 1500; mo.poll(); t = play("Solo_Stargazing", WALT, MILEY); chk("by night: stars", t and "took Miley Hansen stargazing" in t[0], t)
+fresh(); MILEY.sim.position, BEA.sim.position, MAX.sim.position = Pos(120), Pos(120), Pos(0)
+STRANGERS.add(7); t = play(FISH, WALT, MAX, MILEY, BEA); STRANGERS.discard(7); chk("each beside somebody else, far apart: nothing", t == [], t)
+fresh(); busy(FISH, WALT, FRAN); go(60); busy(FISH, FRAN, MILEY); go(90); busy(None); go(80)
+chk("who left isn't with who came later", len(mems()) == 1 and set(mems()[0]["members"]) == {"2", "3"}, mems())
+fresh(); busy(FISH, WALT, MILEY); go(80, step=40); busy(None); go(80); chk("seen only twice at top speed: not enough", mems() == [], mems())
 fresh(); FRAN.mood, WALT.mood = "Mood_Happy", "Mood_Focused"; t = play(FISH, WALT, FRAN); chk("different moods: not claimed", t and t[0].endswith("one afternoon."), t)
 
 # --- what isn't special ---
@@ -121,23 +129,28 @@ fresh(); BEA.sim.position = Pos(0); t = play(FISH, WALT, MILEY, BEA); chk("a str
 fresh(); WALT.sim.position = Pos(80); chk("far apart", play(FISH, WALT, MILEY) == [])
 fresh(); chk("babies and pets", play(FISH, MILEY, BABY, REX) == [])
 fresh(); MILEY.mood = "Mood_Sad"; chk("a bad time", play(FISH, WALT, MILEY) == [])
+fresh(); MILEY.mood = "Mood_Stressed"; chk("tense too", play(FISH, WALT, MILEY) == [])
 fresh(); chk("not the activity", not any(mo.activity_of(n) for n in ("FishBowl_View", "mixer_DiscussFishing", "Swimwear_ChangeInto", "Sledgehammer_Use",
-                                         "Counter_CuttingBoard_Chop_FishFillet", "Func_Swimwear", "generic_Clean_SwimmingPool", "Computer_Practice_Writing", "")))
+                                         "Counter_CuttingBoard_Chop_FishFillet", "Func_Swimwear", "generic_Clean_SwimmingPool", "Computer_Practice_Writing", "",
+                                         "bowlingLane_WatchGame", "sI_HobbyClass_ListenToLecture_Fishing", "computer_BlogAboutSkiing", "pool_SwimmingWoohoo", "Book_Homework_Child")))
 fresh(); SET["on"] = False; chk("core memories off", play(FISH, WALT, MILEY) == []); SET["on"] = True
 
 # --- rare ---
 fresh(); play(FISH, WALT, MILEY); NOW[0] += 3 * DAY; mo.poll(); chk("same two, same thing: once", len(play(FISH, WALT, MILEY)) == 1)
 chk("...someone new: remembered", len(play(FISH, FRAN, MILEY)) == 2)
-chk("one a day per sim", len(play("Chess_MultiPlayer", WALT, MILEY)) == 2)
-NOW[0] += 2 * DAY; mo.poll(); chk("...another day: yes", len(play("Chess_MultiPlayer", WALT, MILEY)) == 3)
+chk("one a day per sim", len(play("Chess_Social", WALT, MILEY)) == 2)
+NOW[0] += 2 * DAY; mo.poll(); chk("...another day: yes", len(play("Chess_Social", WALT, MILEY)) == 3)
+NIGHT = [("super_Ponds_Fishing_GoFishing", "fishing"), ("generic_SnowSportsSlope_SledTogether", "sledding"), ("climbingRoute_Novice_ClimbNormally", "climbing"),
+         ("mentor_ChildHomework", "homework"), ("festivalFireworks_WatchFireworks", "fireworks"), ("KidsBike_Mentor", "biking"), ("generic_Treehouse", "treehouse"), ("sim-swim", "swimming")]
+chk("real names", all(mo.activity_of(n) == k for n, k in NIGHT), [(n, mo.activity_of(n)) for n, k in NIGHT])
 cm.remove(next(m for m in mems() if m["source"] == "moment:chess")["id"]); NOW[0] += 3 * DAY; mo.poll()
-chk("removed stays removed", len(play("Chess_MultiPlayer", WALT, MILEY)) == 3)
+chk("removed stays removed", len(play("Chess_Social", WALT, MILEY)) == 3)
 
 # --- saves and time ---
 fresh(); busy(FISH, WALT, MILEY); go(60); SAVE[0] = "Other"; busy(None); go(80); chk("another save loaded: dropped", mems() == []); SAVE[0] = "Slot"
 fresh(); busy(FISH, WALT, MILEY); go(60); NOW[0] -= DAY; busy(None); go(80); chk("an earlier time loaded: dropped", mems() == [])
 fresh(); busy(FISH, WALT, MILEY); go(60); ZONE.id = 100; busy(None); go(10); chk("leaving the lot ends it, at the right place", mems() and "Lakeside" in mems()[0]["text"], mems()); ZONE.id = 300
-fresh(); play(FISH, WALT, MILEY); NOW[0] -= 5 * DAY; mo.poll(); chk("undone by an older save: can happen again", len(play(FISH, WALT, MILEY)) == 2)
+fresh(); play(FISH, WALT, MILEY); NOW[0] -= 5 * DAY; mo.poll(); chk("undone by an older save: happens again, one memory", len(play(FISH, WALT, MILEY)) == 1 and mems()[0]["ticks"] < 96 * DAY, mems())
 fresh(); busy(FISH, WALT, MILEY)
 for _ in range(20): mo.poll()
 busy(None); go(80); chk("paused time doesn't count", mems() == [])
@@ -157,13 +170,14 @@ inter._is_in_active_household = lambda i: int(i) in (2, 3, 5, 7)
 inter.install_hook()
 bit = lambda n: type(n, (), {})
 fresh(); R = Relationship()
-R.add_relationship_bit(3, 1, bit("sentimentBit_Actor_AdoringTo_Target_LT_lifesaver"), True, (), False, True)
+# As the game does it: the sim the feeling is about comes first.
+R.add_relationship_bit(1, 3, bit("sentimentBit_Actor_AdoringTo_Target_LT_lifesaver"), True, (), False, True)
 chk("a feeling the game restores on load isn't news", mems() == [])
-got = R.add_relationship_bit(3, 1, bit("sentimentBit_Actor_AdoringTo_Target_LT_lifesaver"))
+got = R.add_relationship_bit(1, 3, bit("sentimentBit_Actor_AdoringTo_Target_LT_lifesaver"))
 chk("saved a life: the right way around", got == "ok" and [m["text"] for m in mems()] == ["Walt Hansen saved Francesca Hansen's life."], mems())
-R.add_relationship_bit(3, 1, bit("sentimentBit_Actor_AdoringTo_Target_ST_consoleDeath")); chk("comfort after a death, same day too", len(mems()) == 2, mems())
-R.add_relationship_bit(3, 1, bit("sentimentBit_Actor_CloseTo_Target_ST_generic")); chk("an ordinary feeling alone: nothing", len(mems()) == 2)
+R.add_relationship_bit(1, 3, bit("sentimentBit_Actor_AdoringTo_Target_ST_consoleDeath")); chk("comfort after a death, same day too", len(mems()) == 2, mems())
+R.add_relationship_bit(1, 3, bit("sentimentBit_Actor_CloseTo_Target_ST_generic")); chk("an ordinary feeling alone: nothing", len(mems()) == 2)
 p = cm.format_for_prompt(WALT, FRAN)
-chk("it reaches the prompt", "saved Francesca Hansen's life" in p and "comforted" in p, p)
+chk("it reaches the prompt", "saved Francesca Hansen's life" in p and "comforted each other" in p, p)
 
 print("RESULT: ALL PASS" if not fails else f"RESULT: {len(fails)} FAIL: {fails}")

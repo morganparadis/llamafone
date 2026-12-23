@@ -266,7 +266,8 @@ def _show_recipient_picker(kind, anchor_sim, on_picked, on_cancel=None):
                     return
                 on_picked(contact)
             except Exception:
-                pass
+                _log_exc("picker: sending failed")
+                notifications.show_error("Something went wrong, so that didn't go out. The details are in Llamafone_Log.txt.")
 
         try:
             dialog.add_listener(_on_response)
@@ -666,9 +667,9 @@ class _LlamafoneRelPanelBase(_LlamafonePhoneInteractionBase):
 
         def _on_message(message):
             if kind == "call":
-                phone.send_call(contact, message)
+                phone.send_call(contact, message, sender_si=sim_info)
             else:
-                phone.send_text(contact, message)
+                phone.send_text(contact, message, sender_si=sim_info)
         if not _show_message_input(kind, sim_info, contact, _on_message):
             notifications.show_error("Couldn't open the message dialog.")
 
@@ -2785,16 +2786,35 @@ def _show_threads(anchor_sim, page=0):
         return False
 
 
+_CLOSED_WITH_X = -1      # the X or Escape
 _EARLIER_BUTTON = 4242   # any number the game's own OK / Cancel / Close don't use
 
 
-def _show_thread(anchor_sim, thread, page=0, back=None, draft=""):
+_drafts = {}   # what the player typed in a conversation and hasn't sent, while the game runs
+
+
+def _draft_key(anchor_sim, thread):
+    from . import save_id
+    return (save_id.get_current_save_id(), str(getattr(anchor_sim, "sim_id", "")),
+            thread.get("key") or f"d:{thread.get('other_id')}")
+
+
+def _keep_draft(key, text):
+    if text:
+        _drafts[key] = text
+    else:
+        _drafts.pop(key, None)
+
+
+def _show_thread(anchor_sim, thread, page=0, back=None):
     """One thread as a chat, oldest at top, newest at the bottom, with a box
     to text them right there on every page: Send, Back, and Earlier messages
     when there are any. Long threads are split into pages (page 0 = newest).
     Back returns to the thread list (`back`), or closes when opened from the
-    Relationships panel. `draft` is what the player had typed. When they
-    can't be texted, there's no box, and a line says why."""
+    Relationships panel. Every button keeps what the player had typed for the
+    next time this conversation opens; the X just closes, and the game never
+    says what was in the box then. When they can't be texted, there's no box,
+    and a line says why."""
     from . import messages, thread_send
     try:
         from sims4.localization import LocalizationHelperTuning
@@ -2802,6 +2822,8 @@ def _show_thread(anchor_sim, thread, page=0, back=None, draft=""):
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
         raw = LocalizationHelperTuning.get_raw_text
 
+        draft_key = _draft_key(anchor_sim, thread)
+        draft = _drafts.get(draft_key, "")
         to = thread_send.target(anchor_sim, thread)
         can_text = bool(to["label"])
         # Shorter pages with a text box, so the box isn't pushed off screen.
@@ -2852,33 +2874,44 @@ def _show_thread(anchor_sim, thread, page=0, back=None, draft=""):
                 dialog_response_id=_EARLIER_BUTTON, text=lambda *_a, **_kw: loc_earlier,
                 ui_request=UiDialogResponse.UiDialogUiRequest.NO_REQUEST),))
 
-        def _go_back(typed=""):
+        def _go_back():
             # From an earlier page, Back means newer messages; from the
             # newest page, it's the thread list (or nothing).
             if page > 0:
-                _show_thread(anchor_sim, thread, page - 1, back, typed)
+                _show_thread(anchor_sim, thread, page - 1, back)
             elif back:
                 back()
 
         def _send(message):
-            problem = thread_send.send(anchor_sim, thread, message)
+            _keep_draft(draft_key, "")
+
+            def _failed():      # the AI call didn't work: the words are back in the box
+                _drafts.setdefault(draft_key, message)
+            problem = thread_send.send(anchor_sim, thread, message, failed=_failed)
             _log(f"Messages: text to {thread['title']}" + (f" not sent: {problem}" if problem else ""))
             if problem:
                 notifications.show("Llamafone", problem)
                 _reopen(message)
 
         def _reopen(message=""):
-            _show_thread(anchor_sim, thread, page, back, message)
+            _keep_draft(draft_key, message)
+            _show_thread(anchor_sim, thread, page, back)
 
         def _on_response(response_dialog):
             try:
                 accepted = getattr(response_dialog, "accepted", False)
+                response = getattr(response_dialog, "response", None)
+                if response == _CLOSED_WITH_X:
+                    return
                 if can_text:
-                    typed = str((getattr(response_dialog, "text_input_responses", None) or {}).get(_MESSAGE_INPUT, "") or "").strip()
-                    if getattr(response_dialog, "response", None) == _EARLIER_BUTTON:
-                        _show_thread(anchor_sim, thread, page + 1, back, typed or draft)
+                    typed = (getattr(response_dialog, "text_input_responses", None) or {}).get(_MESSAGE_INPUT)
+                    if typed is not None:
+                        typed = str(typed).strip()
+                        _keep_draft(draft_key, typed)
+                    if response == _EARLIER_BUTTON:
+                        _show_thread(anchor_sim, thread, page + 1, back)
                     elif not accepted:
-                        _go_back(typed or draft)
+                        _go_back()
                     elif typed:
                         _send_when_ready(_reopen, _send)(typed)
                     else:
@@ -2895,7 +2928,9 @@ def _show_thread(anchor_sim, thread, page=0, back=None, draft=""):
                 _log_exc("thread: on_response failed")
 
         dialog.add_listener(_on_response)
-        icon = to["sims"][0][0] if can_text and thread["kind"] != "group" else None
+        # Groups too: without a picture, the game's box puts every line on the
+        # left, and nobody can tell who's talking.
+        icon = to["sims"][0][0] if can_text else None
         if icon is not None:
             from distributor.shared_messages import IconInfoData
             dialog.show_dialog(icon_override=IconInfoData(obj_instance=icon))

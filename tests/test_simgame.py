@@ -55,6 +55,7 @@ def know(a, b, friends, romance=0, *bits):
 know(1, 2, 90, 80, "romantic-Married"); know(1, 3, 60, 0, "family_parent"); know(2, 3, 50); know(1, 4, 70); know(2, 4, 30)
 know(1, 5, 40, 0, "friendship-friend"); know(1, 6, 55, 0, "friendship-good_friends"); know(2, 5, -45, 0, "friendship-despised"); know(1, 8, 35); know(2, 7, 20, 50, "friendship-friend", "romantic-Dating")
 NOW = 100 * DAY + 10 * 90000
+SIMS["1"]["relationships"]["5"]["bits"].append("sentimentBit_Actor_FuriousAt_Target_LT_generic")      # Eli is furious with Ada
 WORLD = {"format": 1, "version": "test", "now": {"ticks": NOW}, "active_household": 100, "active_sim": 1, "zone": 9, "lot_name": "Bright House", "sims": SIMS,
          "households": {str(h): {"name": n, "home_zone_id": z, "hidden": False, "funds": 500, "sims": [s["id"] for s in S if s["household_id"] == h]}
                         for h, n, z in ((100, "Bright", 9), (200, "Field", 10), (300, "Stone", 11), (400, "Moor", 12))},
@@ -88,6 +89,9 @@ chk("a married couple's status", "Married" in by_name["Ben Bright"]["status"], b
 gus = {c["name"]: c for c in g.contacts(ben)}["Gus Moor"]
 said = g.phone._describe_relationship(gus, recipient=ben)
 chk("a dating couple: status and feelings reach the prompt", "Dating" in gus["status"] and "Romantic feelings: strong romantic attraction" in said, said)
+st = {c["name"]: c for c in g.contacts(ada)}["Eli Stone"]["status"], {c["name"]: c for c in g.contacts(g.sim("Eli Stone"))}["Ada Bright"]["status"]
+chk("a feeling is told the right way around: the game files it under who it's about", "They feel Furious" in st[0] and "You feel Furious" not in st[0]
+    and "Furious" not in st[1], st)
 L = g.phone._romance_label
 chk("a slightly negative score isn't an ex; a clearly bad one is", L(-6) is None and "post-breakup" in L(-20) and "bitter" in L(-60), [L(-6), L(-20), L(-60)])
 c = dict(by_name["Fay Stone"], romance=-6); d = dict(c, romance=-40)

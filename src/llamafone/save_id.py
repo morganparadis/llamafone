@@ -565,6 +565,12 @@ def _on_save_loaded(save_id):
         social.resume_pending()
     except Exception as e:
         _log(f"social resume failed: {type(e).__name__}: {e}")
+    # Photos that were waiting for the game to save.
+    try:
+        from . import photos
+        photos.resume_waiting()
+    except Exception as e:
+        _log(f"photos resume failed: {type(e).__name__}: {e}")
 
 
 AUTOSAVE_NOTICE = (

@@ -27,7 +27,7 @@ import time
 
 from . import save_id as _save_id
 
-_POLL_SECONDS = 10.0
+_POLL_SECONDS = 5.0
 _MINUTE = 1500             # ticks in a sim minute
 _DAY = _MINUTE * 60 * 24
 _MAX_STEP = 60            # sim minutes one look can add (fast-forward skips a lot)
@@ -36,39 +36,62 @@ _NEAR = 15.0              # meters
 _MAX_GROUP = 8
 
 # key: (interaction names, sim minutes needed, "went ... together", "took X ...")
-# {k} is the child or children.
+# {k} is the child or children. The names were checked against every
+# interaction in the game and its packs (2026-12-22). Socials and mixers with
+# similar names never show up as running, so they aren't here.
 _ACTIVITIES = (
-    ("fishing", r"fishing", 45, "went fishing together", "took {k} fishing"),
-    ("campfire", r"campfire_(?!light|exting|addlog)|bonfire_(hang|firedance|dance)|roast_?marshmallow", 30,
-     "sat around a fire together", "sat around a fire with {k}"),
-    ("stargazing", r"stargaz", 30, "watched the stars together", "took {k} stargazing"),
-    ("cloudgazing", r"cloud_?gaz", 30, "watched the clouds together", "watched the clouds with {k}"),
-    ("sledding", r"sledding|sled_", 20, "went sledding together", "took {k} sledding"),
-    ("skiing", r"skiing|snowboarding", 30, "hit the slopes together", "took {k} to the slopes"),
-    ("skating", r"(ice|roller)_?skat|skating|skate_around", 30, "went skating together", "took {k} skating"),
-    ("snowpal", r"snow_?(pal|man)", 20, "built a snowpal together", "built a snowpal with {k}"),
-    ("snowballs", r"throwing_?snowball|snowball_?fight", 15, "had a snowball fight", "had a snowball fight with {k}"),
-    ("water balloons", r"water_?balloon", 15, "had a water balloon fight", "had a water balloon fight with {k}"),
-    ("swimming", r"swim", 45, "went swimming together", "took {k} swimming"),
-    ("treehouse", r"treehouse_?play|play.*treehouse", 30, "played in the treehouse together", "played in the treehouse with {k}"),
-    ("pumpkins", r"carve.*pumpkin|pumpkin.*carve", 20, "carved pumpkins together", "carved pumpkins with {k}"),
-    ("chess", r"chess", 45, "played chess together", "played chess with {k}"),
-    ("bowling", r"bowling", 30, "went bowling together", "took {k} bowling"),
-    ("basketball", r"basketball", 30, "played basketball together", "played basketball with {k}"),
-    ("karaoke", r"karaoke", 20, "sang karaoke together", "sang karaoke with {k}"),
-    ("dancing", r"(slow|group)_?dance|dance_?together", 20, "danced together", "danced with {k}"),
-    ("cooking", r"group_?cooking", 30, "cooked together", "cooked with {k}"),
-    ("riding", r"(ride|riding).*horse|horse.*(ride|riding)", 45, "went horseback riding together", "took {k} horseback riding"),
-    ("climbing", r"(rock|mountain)_?climb", 45, "went climbing together", "took {k} climbing"),
-    ("reading", r"read_?to_?(child|toddler|infant|sleep)|be_?read_?to|bedtime_?story", 15, None, "read {k} a story"),
-    ("homework", r"help.*homework|homework.*help", 20, None, "helped {k} with homework"),
+    ("fishing", r"go_?fishing_|gofishing$|bow_?fishing(_child)?$|^mentor_fishing", 45, "went fishing together", "took {k} fishing"),
+    ("campfire", r"^campfire_(gatheraround|play|roastmarsh|singsong)|^bonfire_(hangout|dance|firedance|play|listen_story|tellexagg)|"
+                 r"_story(_social)?_campfire|groupstory_\w+_campfire", 30, "sat around a fire together", "sat around a fire with {k}"),
+    ("stargazing", r"stargaz(e|ing)", 30, "watched the stars together", "took {k} stargazing"),
+    ("cloudgazing", r"(?!)", 30, "watched the clouds together", "watched the clouds with {k}"),      # see _by_day
+    ("sledding", r"^generic_snowsportsslope_sled|^snowsportsslope_(start_sled|godownhill_sled$|sledtogether)", 20,
+     "went sledding together", "took {k} sledding"),
+    ("skiing", r"^generic_snowsportsslope_(ski|snowboard)$|^snowsportsslope_(start_(skiing|snowboarding)|godownhill_(skis|snowboard))", 30,
+     "hit the slopes together", "took {k} to the slopes"),
+    ("skating", r"^generic_(ice|roller)skate$|^waypoint_skatingrink_skate|^skatingrink_tricks_", 30, "went skating together", "took {k} skating"),
+    ("snowpal", r"^snowpal_building", 20, "built a snowpal together", "built a snowpal with {k}"),
+    ("snowballs", r"^seasonal_throwing_snowball$", 15, "had a snowball fight", "had a snowball fight with {k}"),
+    ("water balloons", r"^seasonal_throwing_waterballoon$", 15, "had a water balloon fight", "had a water balloon fight with {k}"),
+    ("swimming", r"^sim-swim$|^(pool|ocean)-swim|^pool-floatonback$|^swim-laps|^terrain-swim(here|around|$|_andchat)|^mentor_swimming", 45,
+     "went swimming together", "took {k} swimming"),
+    ("treehouse", r"^generic_treehouse$|^super_(social_)?treehouse_(play|enclosure_(play|tellspooky))", 30,
+     "played in the treehouse together", "played in the treehouse with {k}"),
+    ("treehouse building", r"^super_treehouse_build", 45, "built a treehouse together", "built a treehouse with {k}"),
+    ("pumpkins", r"^carving_makerecipe_pumpkin_staging$", 20, "carved pumpkins together", "carved pumpkins with {k}"),
+    ("holiday tree", r"^holidaytree_(decorate|lighttree)", 15, "decorated the holiday tree together", "decorated the holiday tree with {k}"),
+    ("sand", r"^sandactivities_sandsculpture_(build|joinbuild)", 20, "built a sand sculpture together", "built a sand sculpture with {k}"),
+    ("fireworks", r"^festivalfireworks_(watchfireworks|handsparkler_(hold|play))", 15, "watched fireworks together", "watched fireworks with {k}"),
+    ("ferris wheel", r"^generic_ferriswheel_ride$", 15, "rode the Ferris wheel together", "took {k} on the Ferris wheel"),
+    ("hiking", r"^hikingtrail_(headtosign_(?!solo)|hikearoundwith)", 30, "went hiking together", "took {k} hiking"),
+    ("chess", r"^chess_(social|pondermoves)$|^mentor_chess", 45, "played chess together", "played chess with {k}"),
+    ("bowling", r"^bowlinglane_(bowl$|playgame|waitforturn|picked_sim)", 30, "went bowling together", "took {k} bowling"),
+    ("basketball", r"^basketball_(takeshots|dunks)|^si_basketball_(challenge|dunks|shots|freethrow|practice|dreambig)|^mentor_basketball", 30,
+     "played basketball together", "played basketball with {k}"),
+    ("karaoke", r"^generic_karaokemachine$|^karaoke_(social_duet|duet_listen|nontieredmenu)|^si_karaokemachine_(solo|tieredmenu)", 20,
+     "sang karaoke together", "sang karaoke with {k}"),
+    ("dancing", r"^generic_(groupdanc|paireddanc|ballroomdanc)|^(dancetogether|groupdancing|countrydancing|ballroomdancing)_"
+                r"(sequence|jigpart|paireddancing_jig|noconstraints)|^social_(paireddancing|ballroomdancing)(_listen|_teens|_group)?$", 20,
+     "danced together", "danced with {k}"),
+    ("cooking", r"^groupcooking_(join_(start|continue)|mentor|situationholder)", 30, "cooked together", "cooked with {k}"),
+    ("riding", r"^(waypoint_)?horseriding_ridearound_|^terrain-horseriding_\w+_horse$", 45,
+     "went horseback riding together", "took {k} horseback riding"),
+    ("climbing", r"^climbingroute_(average|master|novice)_(climb|practice|meticulous|hitbreaking)", 45, "went climbing together", "took {k} climbing"),
+    # One does it for the other: told only when it's known who (see _LEADS).
+    ("reading", r"^book_social_(toddlerbed_)?read_?to_?(children|toddleronly)|^book_social_(bed_relax_)?listen_to_reader(_toddler)?$", 15,
+     None, "read {k} a story"),
+    ("homework", r"^mentor_(child|teen)homework", 20, None, "helped {k} with homework"),
+    ("biking", r"^kidsbike_mentor$|^social_kidsbike_teach$", 15, None, "taught {k} to ride a bike"),
 )
 _ACTIVITIES = tuple((k, re.compile(rx, re.IGNORECASE), m, a, b) for k, rx, m, a, b in _ACTIVITIES)
+# Running one of these makes a sim the reader, helper, or teacher.
+_LEADS = re.compile(r"read_?to_?(children|toddleronly)|^mentor_|_teach$|kidsbike_mentor", re.IGNORECASE)
 # Same words, not the activity.
-_NOT = re.compile(r"swim_?(wear|suit)|change_?into|sledgehammer|fish_?bowl|read_?book|_?skill_?book|watch_|discuss|"
-                  r"practice_?writing|clean|repair|upgrade|sell|view|browse|picker|mount_fish|bait|teleport", re.IGNORECASE)
+_NOT = re.compile(r"clean|repair|upgrade|(?<!fireworks_)watch|woohoo|tryforbaby|debug|automation|disabled|autosolve|(?<!auto)picker|chooser|"
+                  r"reaction|teleport|rally|_reaper|_dog|mermaid_(sleep|sunbathe)|_fire$|soccerteam|mannequin", re.IGNORECASE)
+_LOOKS = 3                # seen together at least this often, however fast time runs
 
-_BAD_MOODS = ("angry", "sad", "tense", "embarrassed", "uncomfortable", "bored", "dazed", "scared")
+_BAD_MOODS = ("angry", "sad", "tense", "stressed", "embarrassed", "uncomfortable", "bored", "dazed", "scared")
 _MOOD_WORDS = {"happy": "happy", "playful": "playful", "flirty": "flirty", "inspired": "inspired", "energized": "energized",
                "confident": "confident"}
 _KIDS, _GROWN = ("TODDLER", "CHILD", "TEEN"), ("YOUNGADULT", "ADULT", "ELDER")
@@ -77,7 +100,7 @@ _KIDS, _GROWN = ("TODDLER", "CHILD", "TEEN"), ("YOUNGADULT", "ADULT", "ELDER")
 # about the second.
 _BIG_FEELINGS = (
     ("lifesaver", r"adoring.*lifesaver", "{b} saved {a}'s life."),
-    ("comfort", r"adoring.*console_?death", "{b} comforted {a} after a death, and {a} never forgot it."),
+    ("comfort", r"adoring.*console_?death", "{a} and {b} comforted each other after a death."),
     ("trust", r"close.*regained_?trust", "{a} learned to trust {b} again."),
 )
 
@@ -145,6 +168,13 @@ def activity_of(name):
     return None
 
 
+def _by_day(key, name, now):
+    """Outdoors, the game uses one interaction for both: it's called
+    Cloudgaze from 6 AM to 8 PM. Telescopes always look at the stars."""
+    hour = now // (_MINUTE * 60) % 24
+    return "cloudgazing" if key == "stargazing" and 6 <= hour < 20 and "telescope" not in name.lower() else key
+
+
 def running(sim):
     """[(interaction name, the sim it's aimed at or None)] right now."""
     out = []
@@ -163,10 +193,10 @@ def _distance(a, b):
         return 0.0             # can't tell: the same lot is close enough
 
 
-def _look():
-    """{activity: {sim_id: sim}}, only sims with company."""
+def _look(now_ticks):
+    """{activity: ({sim_id: sim}, [pairs of ids side by side], {ids leading})}"""
     import services
-    doing = {}
+    doing, leads = {}, {}
     for sim in list(services.sim_info_manager().instanced_sims_gen()):
         if not _is_person(sim.sim_info):
             continue
@@ -178,15 +208,21 @@ def _look():
             key = activity_of(name)
             if key is None:
                 continue
+            key = _by_day(key, name, now_ticks)
             if name not in _seen_names:
                 _seen_names.add(name)
                 _log(f"{name} counts as {key}")
             doing.setdefault(key, {})[sim.sim_id] = sim
+            if _LEADS.search(name):
+                leads.setdefault(key, set()).add(sim.sim_id)
             if other is not None and _is_person(other.sim_info):
                 doing[key][other.sim_id] = other
-    return {key: near for key, sims in doing.items()
-            for near in [{i: s for i, s in sims.items()
-                          if any(j != i and _distance(s, o) <= _NEAR for j, o in sims.items())}] if near}
+    out = {}
+    for key, sims in doing.items():
+        pairs = [(a, b) for a in sims for b in sims if a < b and _distance(sims[a], sims[b]) <= _NEAR]
+        if pairs:
+            out[key] = ({i: s for i, s in sims.items() if any(i in p for p in pairs)}, pairs, leads.get(key, set()))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -211,26 +247,30 @@ def poll():
         if _last_look is not None and _last_look[:2] == (save, zone) and now >= _last_look[2]:
             step = min(_MAX_STEP, (now - _last_look[2]) / _MINUTE)
         _last_look = (save, zone, now)
-        for key, sims in _look().items():
+        for key, (sims, pairs, leads) in _look(now).items():
             m = _open.get((zone, key))
             if m is None or m["save"] != save:
                 m = _open[(zone, key)] = {"save": save, "zone": zone, "key": key, "start": now, "last": now,
-                                          "minutes": {}, "mood": {}}
+                                          "pairs": {}, "mood": {}, "leads": set()}
             m["last"] = now
+            m["leads"] |= leads
+            for p in pairs:        # minutes each two spent at it side by side, and in how many looks
+                minutes, looks = m["pairs"].get(p, (0, 0))
+                m["pairs"][p] = (minutes + (step if looks else 0), looks + 1)
             for i, sim in sims.items():
-                m["minutes"][i] = m["minutes"].get(i, 0) + (step if i in m["minutes"] else 0)
                 m["mood"][i] = _mood(sim.sim_info)
         over = [k for k, m in _open.items() if m["save"] != save or now < m["last"]
                 or k[0] != zone or now - m["last"] > _GAP * _MINUTE]
         ended = [_open.pop(k) for k in over]
         _feelings[:] = [f for f in _feelings if 0 <= now - f[0] <= _DAY]
-    for m in ended:
+    for m in sorted(ended, key=lambda m: m["last"]):
         if m["save"] == save and m["last"] <= now:      # otherwise another save or an earlier time was loaded
             _finish(m)
 
 
 def on_feeling(actor_id, target_id, bit_name):
-    """interactions.py: the game just gave one sim a feeling about another."""
+    """interactions.py: the game just gave the first sim a feeling about the
+    second."""
     from . import core_memories
     n = (bit_name or "").lower()
     if "sentiment" not in n or not core_memories.enabled():
@@ -289,12 +329,16 @@ def _describe(m, sis, felt):
     full = {si.sim_id: f"{si.first_name} {si.last_name}".strip() for si in sis}
     names = full if len(sis) == 2 else {si.sim_id: si.first_name for si in sis}
     grown, kids = [s for s in sis if _age(s) in _GROWN], [s for s in sis if _age(s) in _KIDS]
-    if len(grown) == 1 and kids:
+    lead = [s for s in sis if s.sim_id in m["leads"]]
+    if not together:           # who read, and to whom?
+        others = [s for s in sis if s not in lead]
+        if len(lead) != 1 or not others or any(_age(s) not in _KIDS for s in others):
+            return None
+        what = f"{names[lead[0].sim_id]} {took.format(k=_join([names[s.sim_id] for s in others]))}"
+    elif len(grown) == 1 and kids:
         what = f"{names[grown[0].sim_id]} {took.format(k=_join([names[s.sim_id] for s in kids]))}"
-    elif together:
-        what = f"{_join([names[s.sim_id] for s in sis])} {together}"
     else:
-        return None            # two adults around one child: who read the story?
+        what = f"{_join([names[s.sim_id] for s in sis])} {together}"
     part = milestones._part_of_day(m["start"])
     text = f"{what}{_where(m['zone'], sis)} one {part}."
     first = {si.sim_id: si.first_name for si in sis}
@@ -317,25 +361,31 @@ def _finish(m):
     from . import core_memories
     try:
         need = next(a[2] for a in _ACTIVITIES if a[0] == m["key"])
-        ids = {i for i, minutes in m["minutes"].items() if minutes >= need}
-        sis = {i: core_memories._sim(i) for i in ids}
+        long = {p: minutes for p, (minutes, looks) in m["pairs"].items() if minutes >= need and looks >= _LOOKS}
+        sis = {i: core_memories._sim(i) for p in long for i in p}
         sis = {i: s for i, s in sis.items() if s is not None}
         household = core_memories._household_ids()
         felt = _felt(set(sis), m["start"], m["last"] + _GAP * _MINUTE)
         warm = {i for a, b, _w in felt for i in (a, b)}
         sis = {i: s for i, s in sis.items() if i in warm or not any(x in m["mood"].get(i, "") for x in _BAD_MOODS)}
-        ours = [s for i, s in sis.items() if str(i) in household]
 
-        def _belongs(s):       # close to somebody here, one of the two from the played household
-            others = sis.values() if s in ours else ours
-            return any(o is not s and (core_memories._is_close(s, o) or core_memories._is_close(o, s)
-                                       or any({a, b} == {s.sim_id, o.sim_id} for a, b, _w in felt)) for o in others)
-        group = [s for s in sis.values() if _belongs(s)]
-        if len(group) < 2 or not any(s in ours for s in group):
+        def _together(a, b):
+            return long.get((min(a, b), max(a, b)), 0)
+
+        def _close(a, b):          # one of the two from the played household
+            return (str(a) in household or str(b) in household) and (
+                core_memories._is_close(sis[a], sis[b]) or core_memories._is_close(sis[b], sis[a])
+                or any({x, y} == {a, b} for x, y, _w in felt))
+        close = [p for p in long if p[0] in sis and p[1] in sis and _close(*p)]
+        if not close:
             return False
-        group.sort(key=lambda s: (_age(s) in _KIDS, -m["minutes"][s.sim_id], s.sim_id))
-        group = group[:_MAX_GROUP]
-        keep = {s.sim_id for s in group}
+        # The two who spent longest, then whoever was there with all of them.
+        ids = list(max(close, key=lambda p: (long[p], -p[0], -p[1])))
+        for i in sorted(sis):
+            if i not in ids and len(ids) < _MAX_GROUP and all(_together(i, j) for j in ids) and any(_close(i, j) for j in ids):
+                ids.append(i)
+        group = sorted((sis[i] for i in ids), key=lambda s: (_age(s) in _KIDS, -max(_together(s.sim_id, j) for j in ids), s.sim_id))
+        keep = set(ids)
         text = _describe(m, group, [f for f in felt if f[0] in keep and f[1] in keep])
         if not text:
             return False

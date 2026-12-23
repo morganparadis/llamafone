@@ -48,7 +48,8 @@ _lock = threading.RLock()
 _hook_installed = False
 _new = {}                  # (load, photographer id) -> [texture ids] not offered yet
 _taken_at = {}             # (load, texture id) -> clock time (file check only)
-_from_tile = set()          # (load, sim id): the camera was opened from our Photos tile
+_from_tile = {}      # (load number, sim id): when our tile opened the camera
+_TILE_LASTS = 600    # seconds; after that, a photo is just a photo
 _given_key = {}            # (load, texture id) -> the game's own resource key
 
 _PHOTO_RE = re.compile(r"^[\s*_>\-]*PHOTO\s*:\s*(.*)$", re.IGNORECASE)
@@ -143,6 +144,9 @@ def _set_aside(data, h):
         os.replace(kept, _kept_path(ref))
     if h in data["photos"]:
         data["photos"][ref] = data["photos"].pop(h)
+    for item in [w for w in data.get("waiting") or () if w["tex"] == h]:      # its picture was never saved
+        data["waiting"].remove(item)
+        _lost(item)
     from . import social
     social.move_photo(h, ref)
     _log(f"photo id {h} was used before (quit without saving?); the earlier photo is now {ref}")
@@ -606,7 +610,8 @@ def take_tag(text):
 
 
 def clean_desc(text):
-    d = re.sub(r"\s+", " ", str(text or "").replace("*", "")).strip().strip("\"'<>[]").strip().rstrip(".")
+    d = str(text or "").replace("*", "").replace("[", "(").replace("]", ")")      # [ ] mark the photo in a message
+    d = re.sub(r"\s+", " ", d).strip().strip("\"'<>[]").strip().rstrip(".")
     return d if len(d) <= _MAX_DESC else d[:_MAX_DESC - 1].rsplit(" ", 1)[0] + "…"
 
 
@@ -797,8 +802,7 @@ def _offer(si):
     """After photo mode closes: straight to the box that sends it."""
     with _lock:
         taken = _new.pop((_load_number(), si.sim_id), [])
-        asked = (_load_number(), si.sim_id) in _from_tile
-        _from_tile.discard((_load_number(), si.sim_id))
+        asked = time.monotonic() - _from_tile.pop((_load_number(), si.sim_id), float("-inf")) < _TILE_LASTS
     if not taken or not (asked or config.get_photo_popup()) or not config.is_configured() \
             or _save_id.get_current_save_id() is None or not _can_text(si):
         return
@@ -828,7 +832,7 @@ def _open_camera(si, tuning_name):
             sim, InteractionContext.SOURCE_SCRIPT_WITH_USER_INTENT, Priority.High)) if action is not None else None
         _log(f"camera {tuning_name}: {'opened' if result else result}")
         if result:
-            _from_tile.add((_load_number(), si.sim_id))
+            _from_tile[(_load_number(), si.sim_id)] = time.monotonic()
             return
     except Exception as e:
         _log(f"camera {tuning_name}: {type(e).__name__}: {e}")
@@ -890,18 +894,23 @@ def _compose(si, tex, data, obj=None, typed=""):
 
     def _text(words):
         from . import phone_ui_interactions
-        phone_ui_interactions._show_recipient_picker(
-            "text", si, lambda contact: _when_readable(si, tex, data, lambda d: send(si, contact, tex, d, words)),
+        opened = phone_ui_interactions._show_recipient_picker(
+            "text", si, lambda contact: _go(si, tex, data, words, contact=contact),
             on_cancel=lambda: _compose(si, tex, data, obj, words))
+        if opened is False:
+            _compose(si, tex, data, obj, words)
 
     def _post(audience):
-        return lambda words: _when_readable(si, tex, data, lambda d: post(si, tex, d, words, audience))
+        return lambda words: _go(si, tex, data, words, audience=audience)
     extra = [("Post to friends", _post("friends")), ("Post publicly", _post("public"))] if social.enabled() else []
     social._text_input(si, title, "Text it", obj if obj is not None else si, _text, text=detail, initial=typed,
                        allow_empty=True, cancel="Not now", extra=extra)
 
 
 _HOLD_CHECK = 5.0
+_watch = [0]          # the newest watcher; older ones stop
+_held = set()         # (load number, id): put on hold since this save was loaded
+_WENT_WRONG = "Something went wrong with that photo. The details are in Llamafone_Log.txt."
 
 
 def _saves_stamp():
@@ -913,35 +922,127 @@ def _saves_stamp():
         return None
 
 
-def _when_readable(si, tex, data, go):
-    """go(data) now, or once the game has written the picture down: a new
-    photo may only exist in the game's memory until the next save."""
-    if data is not None:
-        go(data)
-        return
-    from . import notifications, social
-    began, last = session(), [None]
+def _playing():
+    """False on the main menu and on loading screens."""
+    if _save_id.get_current_save_id() is None:
+        return False
+    try:
+        import services
+        zone = services.current_zone()
+        return zone is not None and bool(zone.is_zone_running)
+    except Exception:
+        return True
 
-    def _check(first=False):
-        try:
-            if switched(began):
-                return
-            stamp = _saves_stamp()
-            if first or stamp != last[0]:
-                last[0] = stamp
-                found = image(tex)
-                if found is not None and not switched(began):
-                    _log(f"photo {_hex(tex)}: readable, sending")
-                    go(found)
-                    return
-        except Exception as e:
-            _log(f"waiting photo {_hex(tex)}: {type(e).__name__}: {e}")
-            notifications.show("Llamafone", "Something went wrong with that photo. The details are in Llamafone_Log.txt.")
+
+def _go(si, tex, data, words, contact=None, audience=None):
+    """Send or post it now, or once the game has written the picture down: a
+    new photo may only exist in the game's memory until the next save. What
+    waits is kept with the save, since that save may be the one the game
+    makes on the way out."""
+    from . import notifications
+    stamp = _saves_stamp()
+    if data is None:
+        data = image(tex)
+    if data is not None:
+        _deliver(si, tex, data, words, contact, audience)
+        return
+    import uuid
+    item = {"id": uuid.uuid4().hex, "tex": _hex(tex), "by": str(si.sim_id), "words": words, "audience": audience,
+            "to": str(contact["sim_info"].sim_id) if contact else None}
+    with _lock:
+        notes = _load()
+        kept = notes is not None
+        if kept:
+            notes.setdefault("waiting", []).append(item)
+            kept = _save(notes)
+    if not kept:
+        notifications.show("Llamafone", _WENT_WRONG)
+        return
+    _held.add((_load_number(), item["id"]))
+    notifications.show("Llamafone", f"{si.first_name}'s photo is ready to go. It sends by itself the next time you save the game.")
+    _watch_waiting(stamp)
+
+
+def _deliver(si, tex, data, words, contact, audience):
+    from . import notifications
+    try:
+        if contact is not None:
+            send(si, contact, tex, data, words)
+        else:
+            post(si, tex, data, words, audience)
+    except Exception as e:
+        _log(f"photo {_hex(tex)} didn't go out: {type(e).__name__}: {e}")
+        notifications.show("Llamafone", _WENT_WRONG)
+
+
+def resume_waiting():
+    """On save load: photos that were still waiting for a save."""
+    _watch[0] += 1
+    if (_load() or {}).get("waiting"):
+        _watch_waiting(None)
+
+
+def _watch_waiting(tried):
+    """Look again each time the game has saved. `tried`: the saves as they
+    were at the last look."""
+    from . import social
+    _watch[0] += 1
+    mine, state = _watch[0], {"tried": tried, "seen": tried, "looks": 0}
+
+    def _check():
+        if mine != _watch[0]:
             return
-        if first:
-            notifications.show("Llamafone", f"{si.first_name}'s photo is ready to go. It sends by itself the next time you save the game.")
+        try:
+            if _playing():
+                notes = _load()
+                if notes is not None and not notes.get("waiting"):
+                    return
+                stamp = _saves_stamp()
+                # Unchanged since the last check: the game is done writing it.
+                if notes is not None and stamp == state["seen"] and stamp != state["tried"]:
+                    state["tried"] = stamp
+                    state["looks"] += 1
+                    for item in list(notes["waiting"]):
+                        _try_waiting(item, state["looks"])
+                state["seen"] = stamp
+        except Exception as e:
+            _log(f"waiting photos: {type(e).__name__}: {e}")
         social._timer(_HOLD_CHECK, _check)
-    _check(True)
+    social._timer(_HOLD_CHECK, _check)
+
+
+def _try_waiting(item, looks):
+    data = image(item["tex"])
+    # From an earlier session, and not even in a save written since: it was
+    # never saved, and the picture is gone.
+    gone = data is None and looks > 1 and (_load_number(), item["id"]) not in _held
+    if data is None and not gone:
+        return
+    with _lock:            # off the list first, so it can't go out twice
+        notes = _load()
+        rest = [w for w in (notes or {}).get("waiting") or () if w["id"] != item["id"]]
+        if notes is None or len(rest) == len(notes.get("waiting") or ()):
+            return
+        notes["waiting"] = rest
+        if not _save(notes):
+            return
+    from . import phone, thread_send
+    si, contact = _sim(item["by"]), None
+    if item["to"] and si is not None:
+        other = _sim(item["to"])
+        contact = phone.contact_for_sim_info(si, other) if thread_send._reachable(other) else None
+    if gone or si is None or (item["to"] and not contact):
+        _lost(item)
+        return
+    _log(f"photo {item['tex']}: readable, sending")
+    _deliver(si, item["tex"], data, item["words"], contact, item["audience"])
+
+
+def _lost(item):
+    from . import notifications
+    _log(f"waiting photo {item['tex']} dropped")
+    notifications.show("Llamafone", "A photo that was waiting for a save couldn't be " + ("texted." if item["to"] else "posted.")
+                       + (f" You had written: \"{item['words']}\"" if item["words"] else ""))
 
 
 def send(si, contact, tex, data, caption):

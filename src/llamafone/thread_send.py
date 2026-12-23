@@ -62,9 +62,14 @@ def target(anchor_si, thread):
     return out
 
 
-def send(anchor_si, thread, message):
+def send(anchor_si, thread, message, failed=None):
     """Send `message` to the thread. None when it's on its way, otherwise
-    a line for the player saying why it isn't."""
+    a line for the player saying why it isn't. `failed` is called if no
+    answer could be written: a one-to-one text is only kept with its reply
+    (a group text is saved right away)."""
+    def _done(text, error):
+        if failed and (error or not text):
+            failed()
     to = target(anchor_si, thread)
     if not to["label"]:
         return to["note"]
@@ -81,13 +86,13 @@ def send(anchor_si, thread, message):
     last = (messages.direct_thread(anchor_si, si.sim_id) or thread).get("last_entry")
     if last and (dating.has_pending_new_relationship(anchor_si.sim_id, si.sim_id)
                  or dating.is_stranger(anchor_si, si)):
-        _reply_to_stranger(anchor_si, contact, last, message)
+        _reply_to_stranger(anchor_si, contact, last, message, _done)
     else:
-        phone.send_text(contact, message, sender_si=anchor_si)
+        phone.send_text(contact, message, sender_si=anchor_si, callback=_done)
     return None
 
 
-def _reply_to_stranger(anchor_si, contact, last_entry, message):
+def _reply_to_stranger(anchor_si, contact, last_entry, message, done=None):
     """What pressing Reply on their last message does, also after a
     restart: the conversation picks up from the thread's last entry, and
     everything before it reaches the prompt as past interactions."""
@@ -100,7 +105,7 @@ def _reply_to_stranger(anchor_si, contact, last_entry, message):
         convo["started_at"] = timestamp
     convo["stranger"] = True
     phone._mark_reply_intent(anchor_si, caller_sim_info=contact["sim_info"])
-    phone.generate_reply(message)
+    phone.generate_reply(message, callback=done)
 
 
 def _send_group(group_id, message, skip):

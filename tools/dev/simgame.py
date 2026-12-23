@@ -558,7 +558,7 @@ class Game:
             self.config._mods_folder_candidates = lambda: [self.mods]
             for name in ("save_id", "config", "notifications", "sim_context", "milestones", "moodlets", "events", "api_client",
                          "phone", "social", "births", "journal", "group_texts", "relationship_impact", "dating", "trips",
-                         "core_memories", "photos", "messages", "thread_send", "contact_prefs", "phone_ui_interactions"):
+                         "core_memories", "moments", "photos", "messages", "thread_send", "contact_prefs", "phone_ui_interactions"):
                 if os.path.exists(os.path.join(src, name + ".py")):
                     setattr(self, name, importlib.import_module("llamafone." + name))
         finally:

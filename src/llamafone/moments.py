@@ -382,6 +382,8 @@ def _finish(m):
                 or any({x, y} == {a, b} for x, y, _w in felt))
         close = [p for p in long if p[0] in sis and p[1] in sis and _close(*p)]
         if not close:
+            _log(f"{m['key']} over, no memory: longest {max([mi for mi, _l in m['pairs'].values()] or [0]):.0f} of {need} min side by side, "
+                 f"{len(long)} pair(s) long enough, moods {sorted(m['mood'].values())}")
             return False
         # The two who spent longest, then whoever was there with all of them.
         ids = list(max(close, key=lambda p: (long[p], -p[0], -p[1])))
@@ -393,7 +395,9 @@ def _finish(m):
         text = _describe(m, group, [f for f in felt if f[0] in keep and f[1] in keep])
         if not text:
             return False
-        return core_memories.add_moment(text, {s.sim_id: core_memories._name(s) for s in group}, m["last"], m["key"])
+        made = core_memories.add_moment(text, {s.sim_id: core_memories._name(s) for s in group}, m["last"], m["key"])
+        _log(f"{m['key']} over: {'memory made' if made else 'no memory (already have one, or one today)'}")
+        return made
     except Exception as e:
         _log(f"finishing {m.get('key')}: {type(e).__name__}: {e}")
         return False

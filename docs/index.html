@@ -292,7 +292,28 @@
       </div>
 
     </div>
-    <div class="feature-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));">
+    <div class="messages-layout">
+
+      <figure class="screenshot">
+        <img src="img/inviteover.PNG" alt="Reply from Vivian Woodruff: Perfect, sweetheart, I'm heading over right now. I'll bring my good wooden spoon and leave the peach cobbler at home">
+        <figcaption><strong>Invite someone over</strong><br><span class="muted small">Vivian says she's on her way to teach Miley how to cook.</span></figcaption>
+      </figure>
+
+      <figure class="screenshot">
+        <img src="img/inviteeshowedup.PNG" alt="Vivian standing at the open front door of the house, seen from behind">
+        <figcaption><strong>And there she is</strong><br><span class="muted small">Half an hour later in the game, Grandma's at the door.</span></figcaption>
+      </figure>
+
+      <article class="feature-card">
+        <div class="feature-icon icon-event" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        </div>
+        <h3>Sims come over</h3>
+        <p>Invite someone over by text or call. If they say yes, they really show up: in a little while, tonight at 7, or on Friday for that dinner you planned. If a sim asks to come over, they wait for your yes.</p>
+      </article>
+
+    </div>
+    <div class="feature-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));">
 
       <article class="feature-card">
         <div class="feature-icon icon-story" aria-hidden="true">
@@ -300,14 +321,6 @@
         </div>
         <h3>Core memories</h3>
         <p>Weddings, births, trips, losing someone, a first "I love you": the big moments stay with the sims who lived them and can come up in texts and calls long afterward. So can the special everyday ones, like fishing with Grandpa, stargazing, or cooking together. Those are recorded from what really happened in your game, never written by the AI.</p>
-      </article>
-
-      <article class="feature-card">
-        <div class="feature-icon icon-event" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-        </div>
-        <h3>Sims come over</h3>
-        <p>Invite someone over for now or later today, by text or call. If they say yes, they really show up.</p>
       </article>
 
       <article class="feature-card">
@@ -1252,7 +1265,7 @@ model = llama-3.2-3b-instruct   # the model's name in LM Studio</code></pre>
               <li>See, edit, pin, remove, or write your own in Llamafone Settings &gt; Manage contacts &gt; pick a sim &gt; Core memories.</li>
             </ul>
           </li>
-          <li><strong>Sims come over.</strong> Invite someone over for now or later today, by text or call. If they agree, they really show up. They come to wherever your sim is, and someone at work comes after their shift. Plans for another day are still just talk, group texts don't bring anyone over yet, and if you set other worlds to Far away, sims there say it's too far.</li>
+          <li><strong>Sims come over.</strong> Invite someone over by text or call. If they agree, they really show up: soon, later today, or on the day you planned, up to a week ahead ("dinner Friday at 6"). They remember the plan, and you can move it or call it off by text or call. They come to wherever your sim is, and someone at work comes after their shift. Group texts don't bring anyone over yet, and if you set other worlds to Far away, sims there only come when it's planned for another day.</li>
           <li><strong>Text from Messages.</strong> Type right in the conversation window, or start a new text from the list. What you send shows up right away, words you haven't sent are kept if you go back, and the layout is cleaner.</li>
           <li><strong>Less repetitive.</strong> Sims bring up your Llamagram posts far less often, and stop talking about being at work or on a break unless you ask.</li>
           <li><strong>Relationships no longer load empty.</strong> In v3.8.2 through v3.9.0, waiting at the main menu for about a minute before loading a save could make it load with no relationships, and saving then kept it that way. If a save ever does load blank, Llamafone now tells you not to save.</li>
@@ -1376,12 +1389,6 @@ model = llama-3.2-3b-instruct   # the model's name in LM Studio</code></pre>
       <div class="roadmap-status status-planned">Planned</div>
       <h3>More life events that spread like news</h3>
       <p>v3.7 introduced a model of who knows what: pregnancies and births reach parents in hours, cousins in a day, casual friends in a few, strangers only if told. The same model can gate breakups, divorces, job loss, and deaths — so an acquaintance doesn't open with condolences before your own sister has heard.</p>
-    </li>
-
-    <li class="roadmap-card">
-      <div class="roadmap-status status-planned">Planned</div>
-      <h3>Plans for another day</h3>
-      <p>Sims who agree to come over now or later today really show up. Next: plans further out. Settle on "dinner Friday at 6" by text or call, and they're at your door on Friday at 6.</p>
     </li>
 
     <li class="roadmap-card">

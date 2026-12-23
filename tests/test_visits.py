@@ -70,23 +70,34 @@ def answers(reply):
 
 # --- 1. What the line can say ---
 t = v.take_tag
-for text, want in (("Sure!\nCOMING: soon", ("Sure!", "soon")), ("Sure!\n**COMING:** 7 PM\nMOOD: happy", ("Sure!\nMOOD: happy", "** 7 PM")),
-                   ("Coming: I hope so", ("Coming: I hope so", None)), ("I'm coming over", ("I'm coming over", None)), ("ok\nCOMING: whenever works", ("ok", "whenever works")), ("", ("", None))):
+for text, want in (("Sure!\nCOMING: soon", ("Sure!", ["soon"])), ("Sure!\n**COMING:** 7 PM\nMOOD: happy", ("Sure!\nMOOD: happy", ["** 7 PM"])), ("ok\nCOMING: no Friday\nCOMING: Saturday 6 PM", ("ok", ["no Friday", "Saturday 6 PM"])),
+                   ("Coming: I hope so", ("Coming: I hope so", None)), ("I'm coming over", ("I'm coming over", None)), ("ok\nCOMING: whenever works", ("ok", ["whenever works"])), ("", ("", None))):
     chk(f"line: {text!r}", t(text) == want, t(text))
-D = lambda said, now=NOW: (lambda m: None if m in (None, "no") else v._due(m, now))(v._means(said))
+D = lambda said, now=NOW: (lambda m: None if m is None or m[0] == "no" else v._due(m, now))(v._means(said))
+WED = 101 * DAY + 10 * HOUR           # day 101 is a Wednesday (0 is a Sunday)
+F = 103 * DAY
 for said, now, want in (("soon", NOW, NOW + 25 * MIN), ("** 7 PM", NOW, 100 * DAY + 19 * HOUR), ("7", NOW, 100 * DAY + 19 * HOUR), ("11", NOW, 100 * DAY + 11 * HOUR),
                         ("19:30", NOW, 100 * DAY + 19.5 * HOUR), ("1 AM", 100 * DAY + 22 * HOUR, 101 * DAY + HOUR), ("9 AM", NOW, None), ("tonight", NOW, 100 * DAY + 19 * HOUR),
                         ("tonight", 100 * DAY + 20 * HOUR, 100 * DAY + 20 * HOUR + 25 * MIN), ("in 20 minutes", NOW, NOW + 20 * MIN), ("in an hour", NOW, NOW + HOUR),
-                        ("10 AM", NOW + 10 * MIN, NOW + 15 * MIN), ("Friday", NOW, None), ("25", NOW, None), ("no", NOW, None)):
+                        ("10 AM", NOW + 10 * MIN, NOW + 15 * MIN), ("25", NOW, None), ("no", NOW, None), ("whenever", NOW, None),
+                        ("Friday 6 PM", WED, F + 18 * HOUR), ("Friday at 6", WED, F + 18 * HOUR), ("Friday", WED, F + 18 * HOUR), ("fri 18:30", WED, F + 18.5 * HOUR),
+                        ("on Friday evening", WED, F + 19 * HOUR), ("Friday morning at 9", WED, F + 9 * HOUR), ("Friday at noon", WED, F + 12 * HOUR), ("Friday, 6 p.m.", WED, F + 18 * HOUR),
+                        ("tomorrow 2 PM", WED, 102 * DAY + 14 * HOUR), ("tomorrow", WED, 102 * DAY + 18 * HOUR), ("in 3 days", WED, 104 * DAY + 18 * HOUR), ("in 9 days", WED, None),
+                        ("Wednesday 7 PM", WED, 101 * DAY + 19 * HOUR), ("Wednesday 8 AM", WED, 108 * DAY + 8 * HOUR), ("Tuesday 6 PM", WED, 107 * DAY + 18 * HOUR),
+                        ("today at 7", WED, 101 * DAY + 19 * HOUR), ("tonight at 11", WED, 101 * DAY + 23 * HOUR), ("tonight 1 AM", 101 * DAY + 22 * HOUR, 102 * DAY + HOUR),
+                        ("later", 101 * DAY + 22 * HOUR, 101 * DAY + 22 * HOUR + 25 * MIN), ("midnight", 101 * DAY + 22 * HOUR, 102 * DAY), ("Friday if I can", WED, None)):
     chk(f"when: {said!r} at {now % DAY / HOUR:g}h", D(said, now) == want, (D(said, now), want))
 
 # --- 2. Who can come ---
 chk("who can come over", [v.can_come(s, ada) for s in (dot, eli, tot, fay, gus, ben, ada, None)] == [True, True] + [False] * 6, [v.can_come(s, ada) for s in (dot, eli, tot, fay, gus, ben, ada, None)])
-chk("no rule for someone already here", v.rule(fay, ada) == "" and "COMING: soon" in v.rule(dot, ada))
+chk("someone already here: other days only", "already at the same place" in v.rule(fay, ada) and "COMING: soon" not in v.rule(fay, ada) and "COMING: Friday" in v.rule(fay, ada) and "COMING: soon" in v.rule(dot, ada))
+chk("the day of the week is told", "Today is Tuesday" in v.rule(dot, ada), v.rule(dot, ada))
 g.config.get_world_distance = lambda: "far"
-chk("too far: told to say so", "too far" in v.rule(eli, ada) and "COMING" not in v.rule(eli, ada) and "COMING" in v.rule(dot, ada), v.rule(eli, ada))
-clear(); v.note("soon", eli, ada, "Slot_00000001")
-chk("...and never put on the list", waiting() == [])
+chk("too far: not today, but planned is fine", "too far away to come today" in v.rule(eli, ada) and "COMING: soon" not in v.rule(eli, ada) and "COMING: Friday" in v.rule(eli, ada) and "COMING: soon" in v.rule(dot, ada), v.rule(eli, ada))
+clear(); v.note(["soon"], eli, ada, "Slot_00000001")
+chk("...today never goes on the list", waiting() == [])
+v.note(["Friday 6 PM"], eli, ada, "Slot_00000001")
+chk("...Friday does", len(waiting()) == 1)
 g.config.get_world_distance = lambda: "near"
 
 # --- 3. Text, reply, call ---
@@ -111,44 +122,74 @@ g.phone._mark_reply_intent(ada, dot); answers("yay\nCOMING: soon"); g.phone.gene
 chk("your yes does", len(waiting()) == 1 and "# Coming over" in g.requests[-1]["system"], waiting())
 answers("sounds fun, some other day"); clear()
 g.phone.send_text(g.contact(ada, dot), "dinner Friday?"); g.run()
-chk("plans for another day are only talk", waiting() == [])
+chk("a maybe brings nobody", waiting() == [])
 
 # --- 4. Waiting for the right moment ---
-clear(); v.note("soon", dot, ada, "Slot_00000001"); ada.raw["here"] = None
+clear(); v.note(["soon"], dot, ada, "Slot_00000001"); ada.raw["here"] = None
 tick(60); chk("the player's sim is out: they wait", not g.summoned and len(waiting()) == 1)
 ada.raw["here"] = 9; tick(10); chk("...and come once the player's sim is there", len(g.summoned) == 1)
-clear(); v.note("soon", dot, ada, "Slot_00000001"); dot.career_tracker.currently_at_work = True
+clear(); v.note(["soon"], dot, ada, "Slot_00000001"); dot.career_tracker.currently_at_work = True
 tick(60); chk("at work: later", not g.summoned)
 dot.career_tracker.currently_at_work = False; tick(10); chk("...after work", len(g.summoned) == 1)
-clear(); v.note("soon", dot, ada, "Slot_00000001"); dot.lives_here = True
+clear(); v.note(["soon"], dot, ada, "Slot_00000001"); dot.lives_here = True
 tick(60); chk("never asked for someone who lives on this lot", not g.summoned and len(waiting()) == 1)
 dot.lives_here, dot.is_npc = False, False
 tick(10); chk("...or for a sim being played", not g.summoned and waiting() == [])
 dot.is_npc = True
-clear(); v.note("soon", dot, ada, "Slot_00000001"); Zone.is_zone_running = False
+clear(); v.note(["soon"], dot, ada, "Slot_00000001"); Zone.is_zone_running = False
 tick(60); chk("nothing while the lot loads", not g.summoned)
 Zone.is_zone_running = True
-clear(); v.note("soon", dot, ada, "Slot_00000001"); ada.raw["here"] = None; tick(7 * 60)
+clear(); v.note(["soon"], dot, ada, "Slot_00000001"); ada.raw["here"] = None; tick(7 * 60)
 chk("much too late: forgotten", not g.summoned and waiting() == [])
-clear(); v.note("soon", dot, ada, "Slot_00000001"); g.guests_arrive = False; tick(150)
+clear(); v.note(["soon"], dot, ada, "Slot_00000001"); g.guests_arrive = False; tick(150)
 chk("the game doesn't bring them: asked once, then dropped", len(g.summoned) == 1 and waiting() == [], (g.summoned, waiting()))
 g.guests_arrive = True
-clear(); v.note("soon", dot, ada, "Slot_00000001"); v.note("7 PM", dot, ada, "Slot_00000001")
+clear(); v.note(["soon"], dot, ada, "Slot_00000001"); v.note(["7 PM"], dot, ada, "Slot_00000001")
 chk("a new time replaces the old one", [x["due"] for x in waiting()] == [100 * DAY + 19 * HOUR], waiting())
 
-# --- 5. Saves ---
-clear(); v.note("soon", dot, ada, "Slot_00000002")
+# --- 5. Another day ---
+clear(WED); answers("Friday it is! I'll bring wine\nCOMING: Friday 6 PM")
+g.phone.send_text(g.contact(ada, dot), "dinner Friday?"); g.run()
+chk("dinner Friday is on the list", [x["due"] for x in waiting()] == [F + 18 * HOUR], waiting())
+answers("lol yes"); g.phone.send_text(g.contact(ada, dot), "how's work?"); g.run()
+s = g.requests[-1]["system"]
+chk("the next text knows the plan", "Dot is coming to see Ada Friday at 6 PM (in 2 days)" in s, s[-500:])
+g.phone.generate_text_for(ada, g.contact(ada, dot)); g.run()
+chk("...and so do their own texts", "to see Ada Friday at 6 PM" in g.requests[-1]["system"])
+g.phone.send_text(g.contact(ben, dot), "hey", sender_si=ben); g.run()
+chk("...and texts with someone else, so they don't double-book", "to see Ada Friday at 6 PM" in g.requests[-1]["system"])
+v.note(["soon"], dot, ada, "Slot_00000001")
+chk("coming over today leaves Friday alone", len(waiting()) == 2, waiting())
+v.note(["no today"], dot, ada, "Slot_00000001")
+chk("today off, Friday still on", [x["due"] for x in waiting()] == [F + 18 * HOUR], waiting())
+v.note(["soon"], dot, ada, "Slot_00000001"); v.note(["no Friday", "Saturday 7 PM"], dot, ada, "Slot_00000001")
+chk("moved to Saturday, today still on", sorted(x["due"] for x in waiting()) == [WED + 25 * MIN, 104 * DAY + 19 * HOUR], waiting())
+v.note(["Sunday 1 PM"], dot, ada, "Slot_00000001")
+chk("a new day replaces the old even without the 'no' line", sorted(x["due"] for x in waiting()) == [WED + 25 * MIN, 105 * DAY + 13 * HOUR], waiting())
+clear(WED); v.note(["Friday 6 PM"], dot, ada, "Slot_00000001"); g.ticks = F + 9 * HOUR; v.note(["no Friday", "8 PM"], dot, ada, "Slot_00000001")
+chk("moved on the day itself", [x["due"] for x in waiting()] == [F + 20 * HOUR], waiting())
+clear(WED); v.note(["Friday 6 PM"], dot, ada, "Slot_00000001"); v.note(["no Friday", "tonight"], dot, ada, "Slot_00000001")
+chk("moved to tonight", [x["due"] for x in waiting()] == [101 * DAY + 19 * HOUR], waiting())
+clear(WED); v.note(["Friday 6 PM"], dot, ada, "Slot_00000001"); v._waiting.clear(); g.ticks = F + 17 * HOUR; v._next_look[0] = 0
+tick(50); chk("days later: not early", not g.summoned and len(waiting()) == 1)
+tick(20); chk("...they come on Friday at 6", g.summoned == [([3], 0, 1)] and waiting() == [], (g.summoned, waiting()))
+clear(WED); v.note(["Friday 6 PM"], dot, ada, "Slot_00000001"); g.ticks = F + 17 * HOUR; dot.raw["here"] = 9; tick(70)
+chk("already there on the day: nothing to do", not g.summoned and waiting() == [])
+clear(WED); v.note(["gibberish"], dot, ada, "Slot_00000001"); chk("nonsense is logged, not acted on", waiting() == [] and "can't use 'gibberish'" in g.log())
+
+# --- 6. Saves ---
+clear(); v.note(["soon"], dot, ada, "Slot_00000002")
 chk("an answer to another save's message brings nobody", waiting() == [])
-v.note("soon", dot, ada, "Slot_00000001"); v._waiting.clear(); v._arriving.clear(); v._next_look[0] = 0
+v.note(["soon"], dot, ada, "Slot_00000001"); v._waiting.clear(); v._arriving.clear(); v._next_look[0] = 0
 tick(40); chk("still comes after quitting and loading", len(g.summoned) == 1)
-clear(); v.note("soon", dot, ada, "Slot_00000001"); v._waiting.clear(); g.ticks -= 5 * HOUR; v._next_look[0] = 0; tick(10)
+clear(); v.note(["soon"], dot, ada, "Slot_00000001"); v._waiting.clear(); g.ticks -= 5 * HOUR; v._next_look[0] = 0; tick(10)
 chk("agreed in time that was never saved: forgotten", waiting() == [] and not g.summoned)
-open(g.data + "/Visits.json", "w").write("{broken"); v.note("soon", dot, ada, "Slot_00000001")
+open(g.data + "/Visits.json", "w").write("{broken"); v.note(["soon"], dot, ada, "Slot_00000001")
 chk("an unreadable list is left alone", open(g.data + "/Visits.json").read() == "{broken")
 _os.remove(g.data + "/Visits.json")
 real = v._bring
 v._bring = lambda *a: 1 / 0
-clear(); v.note("soon", dot, ada, "Slot_00000001"); tick(40)
+clear(); v.note(["soon"], dot, ada, "Slot_00000001"); tick(40)
 chk("the game refusing is survived and logged", waiting() == [] and "ZeroDivisionError" in g.log(), waiting())
 v._bring = real
 chk("nothing crashed", not g.crashes, g.crashes)

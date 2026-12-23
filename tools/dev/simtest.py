@@ -62,10 +62,10 @@ def prompt_problems(g, r, people):
 
 
 def phone_owners(world):
-    """The household sims old enough for a phone, alive."""
+    """The household sims old enough for Llamafone (teens and up), alive."""
     home = world["households"][str(world["active_household"])]["sims"]
     sims = [world["sims"][str(i)] for i in home if str(i) in world["sims"]]
-    return [s["id"] for s in sims if (s.get("age") or {}).get("text", "").split(".")[-1] in PHONE_AGES
+    return [s["id"] for s in sims if (s.get("age") or {}).get("text", "").split(".")[-1] in PHONE_AGES[1:]
             and not s.get("is_dead") and not s.get("is_ghost")]
 
 

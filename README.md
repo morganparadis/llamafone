@@ -133,13 +133,14 @@ Photos you send or post are also kept in the save's Llamafone folder (`Photos/`)
 
 ## Come over
 
-Invite someone over by text or call. If they agree to come today, they really show up: soon after, or at the time you settled on ("come by at 7").
+Invite someone over by text or call. If they agree, they really show up: soon after, at the time you settled on ("come by at 7"), or on the day you planned ("dinner Friday at 6").
 
 - **They decide.** How close you are, their mood, and what they're doing all count. Someone at work comes after their shift.
 - **They can ask, too.** If a sim asks to come over, they come only if you say yes.
 - **They come to where your sim is** when it's time. If your sim is traveling or away, they wait up to six in-game hours, then drop it.
-- **Today only, for now.** "Dinner Friday" is still just talk. Group texts don't bring anyone over yet.
-- Babies, infants, and toddlers don't come by themselves. With **Sims in other worlds** set to **FAR AWAY**, sims from other worlds say they're too far away.
+- **Plans can be up to a week ahead.** The sim remembers the plan when you talk, and you can move it or call it off by text or call. Each pair of sims has at most one visit for today and one plan for another day; a new plan replaces the old one.
+- Plans to meet somewhere else, or at their place, don't bring anyone. Neither do group texts yet.
+- Babies, infants, and toddlers don't come by themselves. With **Sims in other worlds** set to **FAR AWAY**, sims from other worlds come only when it's planned for another day.
 
 ## Trip memory (v3.8.2)
 

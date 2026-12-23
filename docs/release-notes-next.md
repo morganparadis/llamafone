@@ -19,7 +19,7 @@ Big moments no longer fade after a week. Weddings, births, marriages ending, dea
 - See, edit, pin, remove, or write your own in Llamafone Settings > Manage contacts > pick a sim > Core memories.
 
 **SIMS COME OVER**
-Invite someone over for now or later today, by text or call. If they agree, they really show up. They come to wherever your sim is, and someone at work comes after their shift. Plans for another day are still just talk, group texts don't bring anyone over yet, and if you set other worlds to Far away, sims there say it's too far.
+Invite someone over by text or call. If they agree, they really show up: soon, later today, or on the day you planned, up to a week ahead ("dinner Friday at 6"). They remember the plan, and you can move it or call it off by text or call. They come to wherever your sim is, and someone at work comes after their shift. Group texts don't bring anyone over yet, and if you set other worlds to Far away, sims there only come when it's planned for another day.
 
 **TEXT FROM MESSAGES**
 Type right in the conversation window, or start a new text from the list. What you send shows up right away, words you haven't sent are kept if you go back, and the layout is cleaner.

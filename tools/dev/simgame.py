@@ -663,6 +663,8 @@ class Game:
             b = now.get(part)
             if isinstance(a, dict):
                 out += [f"{part} {k}: game {v!r}, here {(b or {}).get(k)!r}" for k, v in a.items() if (b or {}).get(k) != v]
+            elif part == "clock" and a and b and abs((a[0] * 60 + a[1]) - (b[0] * 60 + b[1])) <= 1:
+                pass                       # the minute changed while the copy was made
             elif a != b:
                 out.append(f"{part}: game {a!r}, here {b!r}")
         return out

@@ -4294,7 +4294,7 @@ def generate_call_for(recipient, contact, callback=None, output=None):
     language = config.get_language()
     system = _CALL_SYSTEM.format(language=language,
                                  distance_rule=_distance_rule("the caller", "the player"))
-    system += visits.ask_rule("the caller")
+    system += visits.ask_rule("the caller", contact.get("sim_info"), recipient)
     rel_desc = _describe_relationship(contact, recipient=recipient, unprompted=True)
 
     contact_id = getattr(contact.get("sim_info"), "sim_id", None)
@@ -4418,7 +4418,7 @@ def generate_text_for(recipient, contact, callback=None, output=None,
 
     language = config.get_language()
     system = system_override if system_override else _TEXT_SYSTEM.format(
-        language=language, distance_rule=_distance_rule("the sender", "the player")) + visits.ask_rule("the sender")
+        language=language, distance_rule=_distance_rule("the sender", "the player")) + visits.ask_rule("the sender", contact.get("sim_info"), recipient)
     rel_desc = _describe_relationship(contact, recipient=recipient, unprompted=True)
 
     contact_id = getattr(contact.get("sim_info"), "sim_id", None)

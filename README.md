@@ -127,6 +127,7 @@ Text a photo your sim took, or post it on Llamagram. The AI looks at the actual 
 - **Your AI model has to be able to see images.** Claude, GPT, and Gemini models can; many local models can't. If yours can't, the photo isn't sent and a message tells you why. LM Studio hasn't been tested with photos yet.
 - **If a photo can't be read yet**, it goes out by itself the next time you save the game.
 - **What gets sent:** the photo goes to the AI provider you chose, along with the usual message details. It's the photo your sim took in the game, never a screenshot of your screen.
+- **A brand-new photo also adds a picture** to the game's Screenshots folder when you send it. That's how Llamafone reads it without a save.
 
 Photos you send or post are also kept in the save's Llamafone folder (`Photos/`), with notes on who's in them (`Photos.json`).
 
@@ -154,10 +155,11 @@ When your household goes on a vacation or getaway, Llamafone records where, when
 
 Texts, life events, and trips fade from conversations after about a week of game time. Core memories don't: the biggest moments stay in every one-to-one call and text between the sims who lived them.
 
-- **What becomes one:** weddings, births, marriages ending, deaths of someone close, trips together, and conversations that change everything (a first "I love you," a proposal, a breakup, a betrayal). Everyday chat never does. Conversations count only when your sim sent the text, call, or reply, and at most one per pair per in-game day.
+- **What becomes one:** weddings, births, marriages ending, deaths of someone close, trips together, and conversations that change everything (a first "I love you," a proposal, a breakup, a betrayal). Ordinary chat never does. Conversations count only when your sim sent the text, call, or reply, and at most one per pair per in-game day.
+- **Special everyday moments count too:** fishing with Grandpa, stargazing, a bedtime story, cooking or dancing together. They need to be family or good friends, at least one from your household, and spend a good while at it together. The words come from what happened in the game, never from the AI. Each pair remembers each activity once, and a sim gets at most one of these a day.
 - **Who remembers:** only the sims who were part of it. Everyone else hears about it the way news travels (see below). Core memories stay out of group texts and Llamagram.
 - **See and change them:** Phone → Llamafone → Settings → Manage contacts → pick a sim → **Core memories...** Edit, pin, remove, or write your own. If several sims share a memory, your change applies to all of them.
-- **Up to 8 per pair** go into each message: pinned first, then the newest. The rest stay saved, and pinning one brings it back in. Ones you write yourself have no date, so they count as the oldest: pin them if a pair has more than 8.
+- **What goes into each message:** weddings, births, deaths, marriages ending, and trips always do, plus up to 8 others per pair: pinned first, then the newest. The rest stay saved, and pinning one brings it back in. Ones you write yourself have no date, so they count as the oldest: pin them if a pair has more than 8 others.
 - **Existing saves** start with the weddings, births, and trips Llamafone already recorded. Old conversations aren't searched.
 - **Good to know:** the game doesn't record an unmarried couple's breakup as a life event, so it becomes a core memory only if it happens in a text or call. You can always write it in yourself.
 - Kept in `CoreMemories.json` in the save's Llamafone folder. Removing a memory hides it and keeps it from being added again. `llama.memories` lists them all.

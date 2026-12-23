@@ -89,9 +89,11 @@ def find_mods_folder():
 
 
 def compile_py_to_pyc(py_path, pyc_path):
-    """Compile a .py file to .pyc using Python 3.7."""
+    """Compile a .py file to .pyc using Python 3.7. The file name kept inside (for
+    error messages) starts at src/, so this computer's folders aren't shipped."""
+    shown_as = os.path.relpath(py_path, SRC_DIR).replace(os.sep, "/")
     result = subprocess.run(
-        [PYTHON37, "-c", f"import py_compile; py_compile.compile(r'{py_path}', r'{pyc_path}', doraise=True)"],
+        [PYTHON37, "-c", f"import py_compile; py_compile.compile(r'{py_path}', r'{pyc_path}', dfile=r'{shown_as}', doraise=True)"],
         capture_output=True, text=True,
     )
     if result.returncode != 0:

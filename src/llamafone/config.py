@@ -228,7 +228,7 @@ social_post_popups = true
 social_comment_popups = true
 
 
-; ── Core memories (v3.10) ────────────────────────────────────────────────
+; ── Core memories (v4.0) ────────────────────────────────────────────────
 ; The big moments between two sims never fade: weddings, births, breakups,
 ; deaths, trips together, and life-changing conversations. They stay in
 ; every call and text between the sims who were there. View, edit, pin,
@@ -239,7 +239,7 @@ core_memories_enabled = true
 core_memory_popups = true
 
 
-; ── Photos (v3.10) ───────────────────────────────────────────────────────
+; ── Photos (v4.0) ───────────────────────────────────────────────────────
 ; Text a photo your sim took, or post it on Llamagram: the AI looks at the
 ; picture. Needs a model that can see images (Claude, GPT, and Gemini
 ; models can; many local ones can't).

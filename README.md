@@ -2,6 +2,8 @@
 
 A phone-first AI mod for The Sims 4. Random sims call and text you in character — voices shaped by their traits, mood, relationships, and what's actually happening in your save. Bring your own AI — Claude, OpenAI, Gemini, or a local model through Ollama or LM Studio — and pick up calls and texts that read like they were written for the people in front of you.
 
+**v4.0.0:** photos (text a picture or post it on Llamagram, and the AI looks at what's really in it), core memories (weddings, births, trips, and special everyday moments stay with the sims who lived them), sims who come over when you invite them, and texting right from Messages. Photos need an AI model that can see images.
+
 **v3.9.0:** Messages shows your text threads as a real chat, call, text, or read messages from a sim's portrait in the Relationships panel, and a new setting decides how far apart the worlds are (sims in other worlds now meet up for dinner by default).
 
 **v3.8.5:** Llamafone's buttons show in every game language, Save As keeps your Llamafone data, Settings opens before setup (pick Ollama or LM Studio in game), and sims who've met no longer ask if you remember them.

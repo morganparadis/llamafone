@@ -364,7 +364,7 @@ def _event_candidates(data, events, snaps, household_ids, first_run, now):
         stamp = ev.get("timestamp")
 
         if kind in ("marriage", "remarriage"):
-            # Events recorded before v3.10 don't say who they married; the
+            # Events recorded before v4.0 don't say who they married; the
             # snapshot does, as long as they're still together.
             other = ev.get("spouse_id")
             if not other and last_wedding[sid] == n:

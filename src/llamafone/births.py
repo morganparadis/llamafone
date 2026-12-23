@@ -139,18 +139,9 @@ def _other_parent_ids(parent_si, partner_si):
     if partner_si is not None and getattr(partner_si, "sim_id", None) is not None:
         ids.add(partner_si.sim_id)
     try:
-        from sims.genealogy_tracker import FamilyRelationshipIndex
+        from . import sim_context
         for b in _newborns(parent_si):
-            gen = getattr(b, "genealogy", None)
-            if gen is None:
-                continue
-            for idx in (FamilyRelationshipIndex.MOTHER, FamilyRelationshipIndex.FATHER):
-                try:
-                    pid = gen.get_family_relationship(idx)
-                    if pid:
-                        ids.add(pid)
-                except Exception:
-                    pass
+            ids |= sim_context.parent_ids(getattr(b, "genealogy", None))
     except Exception:
         pass
     ids.discard(getattr(parent_si, "sim_id", None))
@@ -261,22 +252,11 @@ def _newborns(parent_si, max_age_days=None, require_parent=False):
                 except Exception:
                     continue  # can't read the age: don't count it as a newborn
             if require_parent:
-                try:
-                    from sims.genealogy_tracker import FamilyRelationshipIndex
-                    gen = getattr(si, "genealogy", None)
-                    pids = set()
-                    if gen is not None:
-                        for idx in (FamilyRelationshipIndex.MOTHER, FamilyRelationshipIndex.FATHER):
-                            try:
-                                pid = gen.get_family_relationship(idx)
-                                if pid:
-                                    pids.add(pid)
-                            except Exception:
-                                pass
-                    if pids and not (pids & parent_ids):
-                        continue  # somebody else's newborn (e.g. a roommate's)
-                except Exception:
-                    pass  # genealogy unreadable: accept on age alone
+                from . import sim_context
+                # Unreadable genealogy: accept on age alone.
+                pids = sim_context.parent_ids(getattr(si, "genealogy", None))
+                if pids and not (pids & parent_ids):
+                    continue  # somebody else's newborn (e.g. a roommate's)
             out.append(si)
     except Exception:
         pass

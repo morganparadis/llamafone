@@ -1,0 +1,169 @@
+import os as _os
+_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+"""Everyday moments: close sims doing something memorable together becomes a
+core memory, from game facts only, rarely, and only for those who were
+there. Real moments.py, core_memories.py, and interactions.py run; the game
+is a stand-in."""
+import json, os, sys, tempfile, types
+
+sys.path.insert(0, _REPO + "/src")
+tmp = tempfile.mkdtemp()
+os.environ["USERPROFILE"] = os.environ["HOME"] = tmp
+os.makedirs(tmp + "/Documents")
+pkg = types.ModuleType("llamafone"); pkg.__path__ = [_REPO + "/src/llamafone"]; sys.modules["llamafone"] = pkg
+DATA = tmp + "/Slot"; os.makedirs(DATA)
+SAVE = ["Slot"]
+sid = types.ModuleType("llamafone.save_id")
+sid.data_path = lambda n: os.path.join(DATA, n) if SAVE[0] else None
+sid.data_dir = lambda: DATA
+sid.get_current_save_id = lambda: SAVE[0]
+sys.modules["llamafone.save_id"] = sid; pkg.save_id = sid
+POP = []
+nt = types.ModuleType("llamafone.notifications"); nt.show = lambda t, b, **k: POP.append(b)
+sys.modules["llamafone.notifications"] = nt; pkg.notifications = nt
+SET = {"on": True}
+cfg = types.ModuleType("llamafone.config")
+cfg.get_core_memories_enabled = lambda: SET["on"]
+cfg.get_core_memory_popups = lambda: True
+sys.modules["llamafone.config"] = cfg; pkg.config = cfg
+fails = []
+
+
+def chk(label, cond, extra=""):
+    print(("PASS " if cond else "FAIL ") + label + ("" if cond else f"  -> {extra!r}"))
+    if not cond:
+        fails.append(label)
+
+
+class Pos:
+    def __init__(self, x): self.x, self.y, self.z = x, 0, 0
+
+
+class SI:
+    def __init__(self, i, f, l, age="ADULT", hh=None, species="HUMAN"):
+        self.sim_id, self.first_name, self.last_name, self.age, self.species = i, f, l, "Age." + age, "Species." + species
+        self.mood, self.household, self.is_dead = "Mood_Happy", hh, False
+        self.sim = types.SimpleNamespace(sim_info=self, sim_id=i, is_sim=True, position=Pos(0), si_state=[])
+    def get_mood(self): return type(self.mood, (), {}) if self.mood else None
+
+
+HOME, WALTS = types.SimpleNamespace(home_zone_id=100), types.SimpleNamespace(home_zone_id=200)
+WALT = SI(1, "Walt", "Hansen", "ELDER", WALTS); MILEY = SI(2, "Miley", "Hansen", "CHILD", HOME)
+FRAN = SI(3, "Francesca", "Hansen", "YOUNGADULT", HOME); BEA = SI(4, "Bea", "Stranger"); BABY = SI(5, "Otto", "Hansen", "INFANT", HOME)
+REX = SI(6, "Rex", "Hansen", "ADULT", HOME, species="DOG"); MAX = SI(7, "Max", "Hansen", "TEEN", HOME)
+SIMS = {s.sim_id: s for s in (WALT, MILEY, FRAN, BEA, BABY, REX, MAX)}
+ZONE = types.SimpleNamespace(id=300, is_zone_running=True)
+svc = types.ModuleType("services")
+svc.sim_info_manager = lambda: types.SimpleNamespace(get=SIMS.get, instanced_sims_gen=lambda: iter([s.sim for s in SIMS.values()]))
+svc.active_household = lambda: types.SimpleNamespace(sim_info_gen=lambda: iter([MILEY, FRAN, BABY, REX, MAX]))
+svc.current_zone = lambda: ZONE
+svc.current_zone_id = lambda: ZONE.id
+sys.modules["services"] = svc
+
+import llamafone.core_memories as cm
+import llamafone.moments as mo
+import llamafone.trips as trips
+DAY = 1500 * 60 * 24
+NOW = [100 * DAY + 14 * 1500 * 60]
+cm._now_ticks = lambda: NOW[0]
+STRANGERS = {4}
+cm._is_close = lambda a, b: not ({a.sim_id, b.sim_id} & STRANGERS)
+trips._lot_name = lambda z: "Lakeside"; trips._world_name = lambda z: "Granite Falls"
+PATH = DATA + "/CoreMemories.json"
+
+
+def busy(name, *sis, target=None):
+    for s in SIMS.values(): s.sim.si_state = []
+    for s in sis: s.sim.si_state = [type(name, (), {"target": target})()] if name else []
+
+
+def go(minutes, step=10):
+    for _ in range(minutes // step):
+        NOW[0] += step * 1500; mo.poll()
+
+
+def mems(): return json.load(open(PATH, encoding="utf-8"))["memories"] if os.path.exists(PATH) else []
+def fresh():
+    if os.path.exists(PATH): os.remove(PATH)
+    mo._open.clear(); mo._feelings.clear(); mo._last_look = None; POP.clear(); NOW[0] = 100 * DAY + 14 * 1500 * 60; mo.poll()
+    for s in SIMS.values(): s.mood = "Mood_Happy"; s.sim.position = Pos(0)
+def play(name, *sis, minutes=90, **k):
+    busy(name, *sis, **k); go(minutes); busy(None); go(80); return [m["text"] for m in mems()]
+
+
+FISH = "super_Ponds_Fishing_GoFishing"
+# --- the one that was asked for ---
+fresh(); t = play(FISH, WALT, MILEY)
+chk("grandpa took me fishing", t == ["Walt Hansen took Miley Hansen fishing at Lakeside in Granite Falls one afternoon. Both of them were happy."], t)
+chk("both remember it, and a pop-up says so", set(mems()[0]["members"]) == {"1", "2"} and mems()[0]["kind"] == "moment" and POP == t)
+fresh(); busy(FISH, WALT, MILEY); go(60)
+mo.on_feeling(2, 1, "sentiment Bit Actor Close To Target S T quality Time"); busy(None); go(80); t = [m["text"] for m in mems()]
+chk("the game's feeling is what's told", t and t[0].endswith("one afternoon. Miley came away feeling close to Walt."), t)
+fresh(); busy(FISH, WALT, MILEY); go(60); mo.on_feeling(2, 1, "sentiment Bit Actor Close To Target S T generic"); mo.on_feeling(1, 2, "sentiment Bit Actor Close To Target S T generic")
+busy(None); go(80); chk("felt by both", mems()[0]["text"].endswith("came away feeling close to each other."), mems())
+
+# --- wording ---
+fresh(); chk("three", play(FISH, WALT, MILEY, MAX) == ["Walt took Max and Miley fishing at Lakeside in Granite Falls one afternoon. All of them were happy."] or
+             [m["text"] for m in mems()] == ["Walt took Miley and Max fishing at Lakeside in Granite Falls one afternoon. All of them were happy."], mems())
+fresh(); t = play("Chess_MultiPlayer", WALT, FRAN); chk("two adults: together", t[0].startswith("Walt Hansen and Francesca Hansen played chess together at"), t)
+fresh(); ZONE.id = 100; mo.poll(); t = play("Campfire_Roast", FRAN, MILEY); chk("at home", "sat around a fire with Miley Hansen at home one" in t[0], t)
+fresh(); ZONE.id = 200; mo.poll(); t = play("Campfire_Roast", WALT, FRAN); chk("at their place", " at Walt's place one" in t[0], t); ZONE.id = 300
+fresh(); t = play("Interaction_ReadtoChild", WALT, target=MILEY.sim, minutes=40); chk("one reads, the other listens", t and t[0].startswith("Walt Hansen read Miley Hansen a story"), t)
+fresh(); chk("two adults and a story: who read it isn't known, so nothing", play("Interaction_ReadtoChild", WALT, FRAN, MILEY, minutes=40) == [])
+fresh(); FRAN.mood, WALT.mood = "Mood_Happy", "Mood_Focused"; t = play(FISH, WALT, FRAN); chk("different moods: not claimed", t and t[0].endswith("one afternoon."), t)
+
+# --- what isn't special ---
+fresh(); chk("too short", play(FISH, WALT, MILEY, minutes=20) == [])
+fresh(); chk("alone", play(FISH, MILEY) == [])
+fresh(); chk("a stranger", play(FISH, MILEY, BEA) == [])
+fresh(); chk("nobody from the played household", play(FISH, WALT, BEA) == [])
+fresh(); BEA.sim.position = Pos(0); t = play(FISH, WALT, MILEY, BEA); chk("a stranger alongside is left out", t and "Bea" not in t[0] and "4" not in mems()[0]["members"], t)
+fresh(); WALT.sim.position = Pos(80); chk("far apart", play(FISH, WALT, MILEY) == [])
+fresh(); chk("babies and pets", play(FISH, MILEY, BABY, REX) == [])
+fresh(); MILEY.mood = "Mood_Sad"; chk("a bad time", play(FISH, WALT, MILEY) == [])
+fresh(); chk("not the activity", not any(mo.activity_of(n) for n in ("FishBowl_View", "mixer_DiscussFishing", "Swimwear_ChangeInto", "Sledgehammer_Use",
+                                         "Counter_CuttingBoard_Chop_FishFillet", "Func_Swimwear", "generic_Clean_SwimmingPool", "Computer_Practice_Writing", "")))
+fresh(); SET["on"] = False; chk("core memories off", play(FISH, WALT, MILEY) == []); SET["on"] = True
+
+# --- rare ---
+fresh(); play(FISH, WALT, MILEY); NOW[0] += 3 * DAY; mo.poll(); chk("same two, same thing: once", len(play(FISH, WALT, MILEY)) == 1)
+chk("...someone new: remembered", len(play(FISH, FRAN, MILEY)) == 2)
+chk("one a day per sim", len(play("Chess_MultiPlayer", WALT, MILEY)) == 2)
+NOW[0] += 2 * DAY; mo.poll(); chk("...another day: yes", len(play("Chess_MultiPlayer", WALT, MILEY)) == 3)
+cm.remove(next(m for m in mems() if m["source"] == "moment:chess")["id"]); NOW[0] += 3 * DAY; mo.poll()
+chk("removed stays removed", len(play("Chess_MultiPlayer", WALT, MILEY)) == 3)
+
+# --- saves and time ---
+fresh(); busy(FISH, WALT, MILEY); go(60); SAVE[0] = "Other"; busy(None); go(80); chk("another save loaded: dropped", mems() == []); SAVE[0] = "Slot"
+fresh(); busy(FISH, WALT, MILEY); go(60); NOW[0] -= DAY; busy(None); go(80); chk("an earlier time loaded: dropped", mems() == [])
+fresh(); busy(FISH, WALT, MILEY); go(60); ZONE.id = 100; busy(None); go(10); chk("leaving the lot ends it, at the right place", mems() and "Lakeside" in mems()[0]["text"], mems()); ZONE.id = 300
+fresh(); play(FISH, WALT, MILEY); NOW[0] -= 5 * DAY; mo.poll(); chk("undone by an older save: can happen again", len(play(FISH, WALT, MILEY)) == 2)
+fresh(); busy(FISH, WALT, MILEY)
+for _ in range(20): mo.poll()
+busy(None); go(80); chk("paused time doesn't count", mems() == [])
+fresh(); ZONE.is_zone_running = False; mo.on_feeling(1, 2, "sentiment Bit Actor Adoring To Target L T lifesaver"); chk("loading: ignored", mems() == [] and not mo._feelings); ZONE.is_zone_running = True
+
+# --- feelings that are a memory themselves, through the real hook ---
+rel = types.ModuleType("relationships"); rel.__path__ = []
+ro = types.ModuleType("relationships.relationship_objects"); ro.__path__ = []
+rr = types.ModuleType("relationships.relationship_objects.relationship")
+class Relationship:
+    is_object_rel = False
+    def add_relationship_bit(self, actor_sim_id, target_sim_id, bit_to_add, notify_client=True, pending_bits=(), force_add=False, from_load=False, send_rel_change_event=True): return "ok"
+rr.Relationship = Relationship
+sys.modules.update({"relationships": rel, "relationships.relationship_objects": ro, "relationships.relationship_objects.relationship": rr})
+import llamafone.interactions as inter
+inter._is_in_active_household = lambda i: int(i) in (2, 3, 5, 7)
+inter.install_hook()
+bit = lambda n: type(n, (), {})
+fresh(); R = Relationship()
+R.add_relationship_bit(3, 1, bit("sentimentBit_Actor_AdoringTo_Target_LT_lifesaver"), True, (), False, True)
+chk("a feeling the game restores on load isn't news", mems() == [])
+got = R.add_relationship_bit(3, 1, bit("sentimentBit_Actor_AdoringTo_Target_LT_lifesaver"))
+chk("saved a life: the right way around", got == "ok" and [m["text"] for m in mems()] == ["Walt Hansen saved Francesca Hansen's life."], mems())
+R.add_relationship_bit(3, 1, bit("sentimentBit_Actor_AdoringTo_Target_ST_consoleDeath")); chk("comfort after a death, same day too", len(mems()) == 2, mems())
+R.add_relationship_bit(3, 1, bit("sentimentBit_Actor_CloseTo_Target_ST_generic")); chk("an ordinary feeling alone: nothing", len(mems()) == 2)
+p = cm.format_for_prompt(WALT, FRAN)
+chk("it reaches the prompt", "saved Francesca Hansen's life" in p and "comforted" in p, p)
+
+print("RESULT: ALL PASS" if not fails else f"RESULT: {len(fails)} FAIL: {fails}")

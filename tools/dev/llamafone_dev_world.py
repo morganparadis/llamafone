@@ -9,6 +9,8 @@ Use:
      The game may pause for a moment each time.
   -> Documents/Llamafone_Recordings/worlds/<time>/ (world.json + a copy of
      that save's Llamafone data). llamafone.cfg, with the API key, is never read.
+  It also keeps a list of the names of what sims do, for moments.py:
+  Documents/Llamafone_Recordings/activity_names.txt.
   3. Delete Mods/llamafone_dev_world.ts4script when done.
 """
 import datetime
@@ -313,6 +315,32 @@ def _after_load():
             _log("after load: {}: {}".format(type(e).__name__, e))
 
 
+def _names():
+    """Every interaction name seen running, with the activity moments.py
+    takes it for."""
+    path, seen = os.path.join(os.path.dirname(OUT), "activity_names.txt"), set()
+    while True:
+        time.sleep(10)
+        try:
+            from llamafone import moments
+            if moments._zone() is None:
+                continue
+            import services
+            for sim in list(services.sim_info_manager().instanced_sims_gen()):
+                try:
+                    now = [n for n, _t in moments.running(sim)]
+                except Exception:
+                    continue
+                for n in now:
+                    if n not in seen:
+                        seen.add(n)
+                        os.makedirs(os.path.dirname(path), exist_ok=True)
+                        with open(path, "a", encoding="utf-8") as f:
+                            f.write("{}\t{}\n".format(n, moments.activity_of(n) or "-"))
+        except Exception as e:
+            _log("names: {}: {}".format(type(e).__name__, e))
+
+
 def _install():
     """Llamafone may load after this script, so wait for it."""
     for _ in range(120):
@@ -325,6 +353,7 @@ def _install():
                 return real(*a, **k)
             api.call_ai_async = call_ai_async
             _log("ready")
+            threading.Thread(target=_names, daemon=True, name="Llamafone-DevNames").start()
             _after_load()
             return
         time.sleep(1)

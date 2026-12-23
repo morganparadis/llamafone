@@ -25,8 +25,8 @@ class Gen:
     def __init__(s, mother=None, father=None):
         s.m, s.f = mother, father
 
-    def get_family_relationship(s, idx):
-        return s.m if idx == "MOTHER" else s.f
+    def get_parent_sim_ids_gen(s):
+        return iter([p for p in (s.f, s.m) if p is not None])
 
     def get_children_sim_ids_gen(s):
         return iter([])
@@ -59,6 +59,7 @@ LOG = []
 pkg._log = lambda m: LOG.append(m)
 for name in ("config", "sim_context", "save_id", "contact_prefs", "phone"):
     m = types.ModuleType("llamafone." + name); sys.modules["llamafone." + name] = m; setattr(pkg, name, m)
+sys.modules["llamafone.sim_context"].parent_ids = lambda g: {p for p in g.get_parent_sim_ids_gen() if p} if g else set()
 sys.modules["llamafone.sim_context"].get_sim_traits = lambda si, limit=12: []
 sys.modules["llamafone.phone"]._get_sims_on_active_lot = lambda: set()
 sys.modules["llamafone.save_id"].get_current_save_id = lambda: "Slot_00000001"

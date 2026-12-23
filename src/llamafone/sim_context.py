@@ -43,6 +43,15 @@ _PACK_MAP = {
 # Cache so we only scan once per session
 _installed_packs_cache = None
 
+def parent_ids(genealogy):
+    """Sim ids of someone's parents, from the game's family tree
+    (sims.genealogy_tracker.GenealogyTracker). Empty when unreadable."""
+    try:
+        return {p for p in genealogy.get_parent_sim_ids_gen() if p}
+    except Exception:
+        return set()
+
+
 def get_installed_packs():
     """
     Return a list of friendly pack names the player has installed.

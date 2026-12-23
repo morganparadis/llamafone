@@ -227,7 +227,6 @@ class Sim(Thing):
         self.primary_aspiration = _named(d["aspiration"]) if d.get("aspiration") else None
         fam = d.get("family") or {}
         self.genealogy = types.SimpleNamespace(
-            get_family_relationship=lambda i: fam.get({1: "mother", 2: "father"}.get(int(i))),
             get_parent_sim_ids_gen=lambda: iter([i for i in (fam.get("mother"), fam.get("father")) if i]),
             get_children_sim_ids_gen=lambda: iter(fam.get("children") or ()))
         self.relationship_tracker = None if d.get("relationships", {}) is None else Relationships(self, d.get("relationships"))

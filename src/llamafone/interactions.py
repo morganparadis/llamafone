@@ -457,6 +457,13 @@ def install_hook():
                     or _is_in_active_household(target_sim_id)):
                 return result
             cleaned = _clean_bit_name(bit_to_add)
+            # args: notify_client, pending_bits, force_add, from_load, ...
+            if not (kwargs.get("from_load") or (len(args) > 3 and args[3])):
+                try:
+                    from . import moments
+                    moments.on_feeling(actor_sim_id, target_sim_id, cleaned)
+                except Exception as e:
+                    _log(f"moments.on_feeling: {type(e).__name__}: {e}")
             # Only "Just X'd" / "Recently Y'd" / "Greeted" / "Social
             # Context X" / "Sentiment Bit" / "Short Term Bits" style
             # signals -- see _INTERACTION_BIT_PATTERN + exclusions.

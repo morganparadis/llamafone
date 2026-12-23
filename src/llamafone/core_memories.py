@@ -14,6 +14,8 @@ Where they come from:
     life-changing; at most one per pair per in-game day. Messages sims send
     on their own never create one: the AI sometimes invents details in
     those, and an invention must not become permanent history.
+  - Everyday moments the game shows happening: close sims fishing together,
+    a bedtime story (moments.py). Written from game facts, not by the AI.
   - The player, who can also edit, pin, and remove them (Settings > Manage
     contacts > a sim > Core memories).
 
@@ -489,6 +491,43 @@ def _popup(title, text):
         notifications.show(title, text)
     except Exception as e:
         _log(f"popup failed: {type(e).__name__}: {e}")
+
+
+def add_moment(text, members, ticks, key):
+    """An everyday moment (moments.py). Each pair remembers each activity
+    once (removed ones count, so removing sticks), and nobody gets two in
+    one in-game day. A moment later than now was undone by going back to an
+    older save, so it doesn't count."""
+    if not text or len(members) < 2 or ticks is None or not enabled():
+        return False
+    try:
+        household, ids = _household_ids(), {str(i) for i in members}
+        if not household & ids:
+            return False
+        source, big = f"moment:{key}", key.startswith("feeling:")
+        with _lock:
+            path = _save_id.data_path(_FILENAME)
+            data = _load(path)
+            if data is None:
+                return False
+            old = [m for m in data["memories"] if m.get("kind") == "moment" and m.get("ticks") is not None and m["ticks"] <= ticks]
+            known = [set(m.get("members") or {}) for m in old if m.get("source") == source]
+            pairs = [{a, b} for a in ids for b in ids if a < b and household & {a, b}]
+            if all(any(p <= k for k in known) for p in pairs):
+                return False
+            if not big and any(ids & set(m.get("members") or {}) and ticks - m["ticks"] < _TICKS_PER_DAY
+                               and not str(m.get("source")).startswith("moment:feeling:") for m in old):
+                _log(f"a second everyday moment in one day, not kept: {text}")
+                return False
+            data["memories"].append(_entry("moment", text, members, ticks, source=source))
+            if not _save(data, path):
+                return False
+        _log(f"moment: {text}")
+        _popup("New core memory", text)
+        return True
+    except Exception as e:
+        _log(f"add_moment failed: {type(e).__name__}: {e}")
+        return False
 
 
 # ---------------------------------------------------------------------------

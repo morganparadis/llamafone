@@ -872,22 +872,10 @@ def _young_child_ids(sim_info):
         for si in hh.sim_info_gen():
             if str(getattr(si, "age", "")).replace("Age.", "") not in ("BABY", "INFANT"):
                 continue
-            try:
-                from sims.genealogy_tracker import FamilyRelationshipIndex
-                gen = getattr(si, "genealogy", None)
-                pids = set()
-                if gen is not None:
-                    for idx in (FamilyRelationshipIndex.MOTHER, FamilyRelationshipIndex.FATHER):
-                        try:
-                            p = gen.get_family_relationship(idx)
-                            if p:
-                                pids.add(p)
-                        except Exception:
-                            pass
-                if pids and sid not in pids:
-                    continue
-            except Exception:
-                pass
+            from . import sim_context
+            pids = sim_context.parent_ids(getattr(si, "genealogy", None))
+            if pids and sid not in pids:
+                continue
             out.add(getattr(si, "sim_id", None))
         return out
     except Exception:

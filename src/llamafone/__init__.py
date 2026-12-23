@@ -143,6 +143,10 @@ try:
     from . import trips
     trips.start_watcher()
 
+    # Special everyday moments (fishing with grandpa) become core memories.
+    from . import moments
+    moments.start_watcher()
+
     # Wire up phone-UI injection BEFORE object tunings finish loading.
     # The companion .package supplies the interaction tunings (which are
     # PieMenuCategory + SuperInteraction in the game's internal type system,

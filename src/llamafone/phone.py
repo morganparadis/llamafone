@@ -3285,22 +3285,9 @@ def _get_family_relationship(other_si, contact, recipient=None):
 
     # Try genealogy tracker first — most precise. Walks up to 2 generations.
     try:
-        from sims.genealogy_tracker import FamilyRelationshipIndex
         gen = main_si.genealogy
         other_gen = other_si.genealogy
-
-        def _parent_ids(g):
-            ids = set()
-            if not g:
-                return ids
-            for idx in (FamilyRelationshipIndex.MOTHER, FamilyRelationshipIndex.FATHER):
-                try:
-                    pid = g.get_family_relationship(idx)
-                    if pid:
-                        ids.add(pid)
-                except Exception:
-                    pass
-            return ids
+        _parent_ids = sim_context.parent_ids
 
         my_parents = _parent_ids(gen)
         their_parents = _parent_ids(other_gen)

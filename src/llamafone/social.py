@@ -2621,6 +2621,8 @@ def _open_item(anchor_si, item, post, comment):
 
 _PROMPT_WINDOW_DAYS = 3.0
 _PROMPT_MAX_POSTS = 4
+_RAISE_CHANCE = 0.2      # a sim ever bringing up one particular post out of the blue
+_RAISE_MAX_SIMS = 2      # how many sims do, per post
 
 
 def _knows(poster_si, other_si):
@@ -2631,12 +2633,24 @@ def _knows(poster_si, other_si):
         return False
 
 
-def format_for_prompt(contact_si, recipient_si):
+def _may_raise(post, contact_id):
+    """Everybody who saw a post used to be told about it in every text they
+    started, and one post about diapers came up with five different sims.
+    Now a few sims bring one up, once each. The dice are fixed per post and
+    sim, so texting more often doesn't mean more tries."""
+    raised = post.get("raised_by") or []
+    return contact_id not in raised and len(raised) < _RAISE_MAX_SIMS \
+        and random.Random(f"{post.get('id')}:{contact_id}").random() < _RAISE_CHANCE
+
+
+def format_for_prompt(contact_si, recipient_si, unprompted=False):
     """'Recent social media' block for a call / text / reply between the
     contact (the AI's voice) and the household sim: posts either of them
     made in the last few in-game days that the contact would have seen,
     with the comments the two of them exchanged. Empty when there's
-    nothing, or when social posts are off / no save is identified."""
+    nothing, or when social posts are off / no save is identified.
+    unprompted: the contact is the one starting this text or call, so only
+    posts they may bring up are in it. In an answer they're background."""
     if not enabled() or contact_si is None or recipient_si is None:
         return ""
     data = _load()
@@ -2666,9 +2680,18 @@ def format_for_prompt(contact_si, recipient_si):
         if author == cid and p.get("viewer_id") not in (None, rid) and p.get("audience") != "public" \
                 and not _knows(contact_si, recipient_si):
             continue
+        if unprompted and not _may_raise(p, cid):
+            continue
         picked.append(p)
+        if unprompted:
+            break              # one is plenty
     if not picked:
         return ""
+    if unprompted:
+        with _lock:
+            for p in picked:
+                p.setdefault("raised_by", []).append(cid)
+            _save(data)
     lines = [f"Recent social media between {cn} and {rn} (in-game, last few days):"]
     for p in picked:
         when = (rel_time(p.get("ticks"), now) if rel_time and p.get("ticks") is not None else None) or "recently"
@@ -2684,8 +2707,9 @@ def format_for_prompt(contact_si, recipient_si):
             lines.append(f"      ({cn} saw it but didn't comment)")
         if p.get("author_id") == cid and p.get("viewer_id") == rid and not any(c.get("from_id") == rid for c in between):
             lines.append(f"      ({rn} saw it but didn't comment)")
-    lines.append(f"  [{cn} can bring these up naturally if they fit -- \"saw your post\", a follow-up "
-                 f"to a comment -- but shouldn't recite them.]")
+    lines.append(f"  [{cn} can mention it in passing if it fits, or not at all. It isn't the topic, and {cn} doesn't "
+                 f"describe or recite it.]" if unprompted else
+                 f"  [Background only: {cn} doesn't bring these up unless {rn} does.]")
     return "\n".join(lines)
 
 

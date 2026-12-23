@@ -255,7 +255,7 @@ class Runner:
                            lambda: g.phone.send_group_text(three, "still on?"), self.shown_check(), expect=3)
 
     TILES = ("LlamafoneMessagesInteraction", "LlamafoneTextInteraction", "LlamafoneCallInteraction", "LlamafoneSettingsInteraction",
-             "LlamafonePhotosInteraction", "LlamafonePostInteraction", "LlamafoneNotificationsInteraction", "LlamafoneDatingInteraction")
+             "LlamafonePictureInteraction", "LlamafonePhotosInteraction", "LlamafonePostInteraction", "LlamafoneNotificationsInteraction", "LlamafoneDatingInteraction")
 
     def press_everything(self, main, taps):
         """Open each phone tile and press buttons at random, `taps` times,

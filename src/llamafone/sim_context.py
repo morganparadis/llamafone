@@ -1103,9 +1103,10 @@ def get_sim_work_status(sim_info):
                 venue = "work"
             if at_work:
                 return f"at {venue} right now"
-            # In work hours but not clocked in -- either running late or
-            # actively skipping. Phrase it neutrally.
-            return f"supposed to be at {venue} right now"
+            # In work hours but not clocked in. "Supposed to be at work" had
+            # sims write as if they were slacking off ("I'm supposed to be on
+            # break, but I'm hiding in the back").
+            return f"scheduled for {venue} right now"
     except Exception:
         pass
     return None

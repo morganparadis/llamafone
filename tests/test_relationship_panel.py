@@ -164,8 +164,8 @@ Sim = type("Sim", (), {"__module__": "sims.sim", "_phone_affordances": (), "_rel
 mod("sims4.resources", Types=types.SimpleNamespace(OBJECT="OBJECT"))
 sys.modules["services"].get_instance_manager = lambda t: types.SimpleNamespace(types={1: Sim})
 inj._inject_affordances()
-chk("Relationships panel gets RelCall + RelText + RelMessages",
-    [c.__name__ for c in Sim._relation_panel_affordances] == ["Llamafone_RelCall", "Llamafone_RelText", "Llamafone_RelMessages"])
+chk("Relationships panel gets Call, Text, Messages, Send Picture",
+    [c.__name__ for c in Sim._relation_panel_affordances] == ["Llamafone_RelCall", "Llamafone_RelText", "Llamafone_RelMessages", "Llamafone_RelPicture"])
 chk("phone tiles unchanged", [c.__name__ for c in Sim._phone_affordances] == list(inj._PHONE_INTERACTION_NAMES))
 
 # Package: the tunings point at our classes and at strings every language has.

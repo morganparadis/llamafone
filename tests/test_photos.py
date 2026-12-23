@@ -412,6 +412,14 @@ chk("Take a selfie opens the phone's own camera", PUSHED == [(selfie, body)], PU
 nb = len(BOX); ph._new[(phone._load_epoch, 1)] = [H1]; real_offer(FRAN)
 chk("...and its photo gets the box even with pop-ups off", len(BOX) == nb + 1)
 ph._new[(phone._load_epoch, 1)] = [H1]; real_offer(FRAN); chk("...only that once", len(BOX) == nb + 1); CFG["popup"] = True
+# Send Picture: one sim, camera, message, sent.
+real_contact, phone.contact_for_sim_info = phone.contact_for_sim_info, lambda si, o: {"name": o.first_name, "sim_info": o}
+ph.send_picture(FRAN, APOLLO); chk("Send Picture: the camera first", PICK[-1][0] == "Picture for Apollo" and PICK[-1][1][:2] == ["Take a selfie", "Take a photo"], PICK[-1])
+OUT.clear(); PICK[-1][3](0); ph._new[(phone._load_epoch, 1)] = [H1]; nw = len(WHO); real_offer(FRAN); b = BOX[-1]
+chk("...then a box with just Send", (b.title, b.ok, b.names) == ("To Apollo: Selfie with Apollo", "Send", []) and b.empty, (b.title, b.ok, b.names))
+b.submit("look at us"); chk("...straight to them, no list of people", OUT == [("text", "Apollo", H1, JPG, "look at us")] and len(WHO) == nw, OUT)
+ph._new[(phone._load_epoch, 1)] = [H1]; real_offer(FRAN); chk("the next ordinary photo isn't for them", BOX[-1].ok == "Text it")
+phone.contact_for_sim_info = real_contact
 body.push_super_affordance = lambda *a: 1 / 0; POP.clear(); PICK[-1][3](0)
 chk("camera won't open: says what to do", len(POP) == 1 and "phone's own camera" in POP[0], POP)
 ph.image = lambda t: JPG; ph.vision_problem = lambda: "blind"

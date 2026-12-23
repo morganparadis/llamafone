@@ -493,7 +493,7 @@ def format_for_prompt(sim_info, sim_name):
       - career-only:    "X is a professional Y" (still gives the AI
         the register but doesn't overclaim who employs them)
 
-    The "at work" / "supposed to be at work" phrasing for confirmed
+    The "at work" / "scheduled for work" phrasing for confirmed
     hires is handled separately by transform_work_status() so the
     role tag itself stays short and non-contradictory."""
     role, confirmed_hire = get_service_role(sim_info)
@@ -523,7 +523,7 @@ def format_for_prompt(sim_info, sim_name):
 
 
 def transform_work_status(work_status_text, sim_info):
-    """Rewrite a sim's generic 'at work' / 'supposed to be at work'
+    """Rewrite a sim's generic 'at work' / 'scheduled for work'
     phrase into role-aware phrasing when they're a CONFIRMED service
     NPC hire for this household. Fixes the case where Sims 4's raw
     work-status reads as if the sim has a separate off-site job when
@@ -542,8 +542,8 @@ def transform_work_status(work_status_text, sim_info):
         return work_status_text
     if not confirmed_hire or not role:
         return work_status_text
-    if "at work" in work_status_text:
-        # Both "at work right now" and "supposed to be at work right now"
+    if "at work" in work_status_text or "for work" in work_status_text:
+        # Both "at work right now" and "scheduled for work right now"
         # collapse to the same fact for a household hire: their shift
         # for this household is active. The Sims 4 distinction (clocked
         # in vs scheduled but not yet started) doesn't matter for

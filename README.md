@@ -117,14 +117,15 @@ Social media for your sims. Everyone who comments, replies, or posts is a real s
 
 Text a photo your sim took, or post it on Llamagram. The AI looks at the actual picture, so replies and comments are about what's really in it.
 
-- **After you take a photo**, a pop-up offers **Text it**, **Post it**, or **Not now**. "Not now" leaves the photo in your sim's inventory. If you took several, pick one first.
+- **Send Picture** (in the Llamafone app, or click a sim in the Relationships panel) opens the camera, then a message box, and sends it to that sim.
+- **After you take a photo**, a box offers **Text it**, **Post to friends**, **Post publicly**, or **Not now**. "Not now" leaves the photo in your sim's inventory. If you took several, pick one first.
 - **Phone → Llamafone → Photos** lists the photos in your sim's inventory, so you can send or post an older one any time.
 - **Text it** sends the photo to one sim, with a message or without. Group texts can't carry photos yet, and other sims don't send you photos.
 - **Post it** shares the photo with Friends or Public, with a caption or without.
 - **Sims recognize only people they've met.** Anyone else is a stranger to them, described but not named, unless you name them in your message.
 - **A photo can break news.** Text a friend a picture of your sim's new baby and that friend now knows about the baby.
 - **Your AI model has to be able to see images.** Claude, GPT, and Gemini models can; many local models can't. If yours can't, the photo isn't sent and a message tells you why. LM Studio hasn't been tested with photos yet.
-- **If a photo can't be read yet**, Llamafone asks you to save your game first, then send it from the Photos tile.
+- **If a photo can't be read yet**, it goes out by itself the next time you save the game.
 - **What gets sent:** the photo goes to the AI provider you chose, along with the usual message details. It's the photo your sim took in the game, never a screenshot of your screen.
 
 Photos you send or post are also kept in the save's Llamafone folder (`Photos/`), with notes on who's in them (`Photos.json`).
@@ -273,6 +274,7 @@ Llamafone has its own home-screen tile on the phone — no more digging through 
 |---|---|
 | **Call Someone** | Sim picker → recipient → topic input → Llamafone crafts and delivers the call |
 | **Send Text** | Same flow, but for texts. **Picker allows multi-select — 2 to 4 sims starts a group text.** |
+| **Send Picture** | Pick who, take a photo with the phone camera (or choose one you have), add a message, and it goes to them. Also in the Relationships panel: click a sim → Llamafone → Send Picture |
 | **Photos** | The photos in this sim's inventory, to text or post (see Photos above) |
 | **Llamadate** | Opt-in dating layer (see below). Set your bio, browse profiles, send intros. |
 | **Llamagram Post** | Write a post as this sim, to Friends or Public (see Llamagram above) |
@@ -490,6 +492,8 @@ package_src/                    XML tunings packed into Llamafone.package
   Llamafone_Call.xml            SuperInteraction for Llamafone > Call Someone
   Llamafone_Text.xml            SuperInteraction for Llamafone > Send Text
   Llamafone_Photos.xml          SuperInteraction for Llamafone > Photos
+  Llamafone_Picture.xml         SuperInteraction for Llamafone > Send Picture
+  Llamafone_RelPicture.xml      Relationships panel > click a sim > Llamafone > Send Picture
   Llamafone_Dating.xml          SuperInteraction for Llamafone > Llamadate
   Llamafone_Settings.xml        SuperInteraction for Llamafone > Settings
   Llamafone_Post.xml            SuperInteraction for Llamafone > Llamagram Post

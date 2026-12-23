@@ -494,4 +494,11 @@ for xml, cls in (("Llamafone_Messages.xml", "LlamafoneMessagesInteraction"),
         f'c="{cls}"' in x and hasattr(ui, cls) and '<T n="display_name">0x00CA2400</T>' in x
         and '<T n="category">13371000010</T>' in x)
 
+chk("'Send Picture' string in the table", re.search(r'0x00CA2600:\s*"Send Picture"', pb) is not None)
+for xml, cls in (("Llamafone_Picture.xml", "LlamafonePictureInteraction"), ("Llamafone_RelPicture.xml", "LlamafoneRelPictureInteraction")):
+    x = open(os.path.join(REPO, "package_src", xml), encoding="utf-8").read()
+    chk(f"{xml}: class {cls}, 'Send Picture' label", f'c="{cls}"' in x and hasattr(ui, cls) and '<T n="display_name">0x00CA2600</T>' in x)
+import glob
+ids = [re.search(r'<I [^>]*s="(\d+)"', open(p, encoding="utf-8").read()).group(1) for p in glob.glob(os.path.join(REPO, "package_src", "*.xml"))]
+chk("every tuning has its own id", len(ids) == len(set(ids)), ids) if chk.__code__.co_argcount > 2 else chk("every tuning has its own id", len(ids) == len(set(ids)))
 print("RESULT:", "ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")

@@ -48,7 +48,7 @@ _lock = threading.RLock()
 _hook_installed = False
 _new = {}                  # (load, photographer id) -> [texture ids] not offered yet
 _taken_at = {}             # (load, texture id) -> clock time (file check only)
-_from_tile = {}      # (load number, sim id): when our tile opened the camera
+_from_tile = {}      # (load number, sim id): (when we opened the camera, who the photo is for or None)
 _TILE_LASTS = 600    # seconds; after that, a photo is just a photo
 _given_key = {}            # (load, texture id) -> the game's own resource key
 
@@ -802,22 +802,26 @@ def _offer(si):
     """After photo mode closes: straight to the box that sends it."""
     with _lock:
         taken = _new.pop((_load_number(), si.sim_id), [])
-        asked = time.monotonic() - _from_tile.pop((_load_number(), si.sim_id), float("-inf")) < _TILE_LASTS
+        opened, to = _from_tile.pop((_load_number(), si.sim_id), (float("-inf"), None))
+        asked = time.monotonic() - opened < _TILE_LASTS
+        to = to if asked else None
     if not taken or not (asked or config.get_photo_popup()) or not config.is_configured() \
             or _save_id.get_current_save_id() is None or not _can_text(si):
         return
     if len(taken) == 1:
-        _ready(si, taken[0], dict(inventory(si)).get(taken[0]))
+        _ready(si, taken[0], dict(inventory(si)).get(taken[0]), to)
     else:
         _choose_photo(si, [(t, dict(inventory(si)).get(t)) for t in reversed(taken)], "New photos",
-                      "Pick one to text or post on Llamagram. They all stay in the inventory.", "Not now")
+                      "They all stay in the inventory." if to else
+                      "Pick one to text or post on Llamagram. They all stay in the inventory.", "Not now", to=to)
 
 
 _CAMERA = (("Take a selfie", "photography_TakeSelfie_CellPhone"), ("Take a photo", "photography_TakePhoto_CellPhone"))
 
 
-def _open_camera(si, tuning_name):
-    """The phone's own camera action, as if picked from the phone."""
+def _open_camera(si, tuning_name, to=None):
+    """The phone's own camera action, as if picked from the phone. `to`: who
+    the next photo is for."""
     from . import notifications
     try:
         from interactions.context import InteractionContext
@@ -832,7 +836,7 @@ def _open_camera(si, tuning_name):
             sim, InteractionContext.SOURCE_SCRIPT_WITH_USER_INTENT, Priority.High)) if action is not None else None
         _log(f"camera {tuning_name}: {'opened' if result else result}")
         if result:
-            _from_tile[(_load_number(), si.sim_id)] = time.monotonic()
+            _from_tile[(_load_number(), si.sim_id)] = (time.monotonic(), to)
             return
     except Exception as e:
         _log(f"camera {tuning_name}: {type(e).__name__}: {e}")
@@ -851,20 +855,29 @@ def open_photos(si):
     _choose_photo(si, photos[:_LIST_MAX], f"{si.first_name}'s photos", more, "Close", camera=True)
 
 
-def _choose_photo(si, photos, title, text, cancel, camera=False):
+def send_picture(si, to):
+    """Send Picture: a new photo (or one already taken) for this one sim."""
+    from . import notifications
+    if _save_id.get_current_save_id() is None:
+        notifications.show("Llamafone", _save_id.off_notice())
+        return
+    _choose_photo(si, inventory(si)[:_LIST_MAX], f"Picture for {to.first_name}", "", "Cancel", camera=True, to=to)
+
+
+def _choose_photo(si, photos, title, text, cancel, camera=False, to=None):
     from . import social
     shots = _CAMERA if camera else ()
-    rows = [(name, "Then text it or post it.") for name, _t in shots] + [_label(t, o) + (_icon(o),) for t, o in photos]
+    rows = [(name, f"Then add a message for {to.first_name}." if to else "Then text it or post it.") for name, _t in shots] + [_label(t, o) + (_icon(o),) for t, o in photos]
 
     def _picked(i):
         if i < len(shots):
-            _open_camera(si, shots[i][1])
+            _open_camera(si, shots[i][1], to)
         else:
-            _ready(si, *photos[i - len(shots)])
+            _ready(si, *photos[i - len(shots)], to=to)
     social._picker(si, title, text, rows, _picked, ok="Choose", cancel=cancel)
 
 
-def _ready(si, tex, obj=None):
+def _ready(si, tex, obj=None, to=None):
     """Read the picture and check that the model can see it, off the game's
     thread, before the player writes anything. Then the box."""
     began = session()
@@ -879,18 +892,29 @@ def _ready(si, tex, obj=None):
             if problem:
                 notifications.show("Llamafone", problem)
                 return
-            _compose(si, tex, data, obj)
+            _compose(si, tex, data, obj, to=to)
         except Exception as e:
             _log(f"photo flow failed: {type(e).__name__}: {e}")
             notifications.show("Llamafone", "Something went wrong with that photo. The details are in Llamafone_Log.txt.")
     threading.Thread(target=_work, daemon=True, name="Llamafone-Photo").start()
 
 
-def _compose(si, tex, data, obj=None, typed=""):
+def _compose(si, tex, data, obj=None, typed="", to=None):
     """One box: something to say with the photo (or nothing), and where it
-    goes. data is None when the game hasn't written the picture down yet."""
+    goes; just Send when it's already known who it's for (`to`). data is None when the game hasn't written the picture down yet."""
     from . import social
     title, detail = _label(tex, obj)
+    if to is not None:
+        def _send(words):
+            from . import notifications, phone, thread_send
+            contact = phone.contact_for_sim_info(si, to) if thread_send._reachable(to) else None
+            if contact:
+                _go(si, tex, data, words, contact=contact)
+            else:
+                notifications.show("Llamafone", f"{to.first_name} can't get texts right now. The photo stays in the inventory.")
+        social._text_input(si, f"To {to.first_name}: {title}", "Send", obj if obj is not None else si, _send, text=detail,
+                           initial=typed, allow_empty=True, cancel="Not now")
+        return
 
     def _text(words):
         from . import phone_ui_interactions

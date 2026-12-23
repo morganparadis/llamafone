@@ -338,6 +338,20 @@ check("block quotes Luca's comment", "Luca commented: \"congrats!!!\"" in blk, T
 blk_m = soc.format_for_prompt(M, F)
 check("Martha (network, no comment) saw it but didn't comment", "(Martha saw it but didn't comment)" in blk_m, True)
 check("stranger not in audience of a friends-only post", soc.format_for_prompt(X, F), "")
+check("in an answer: background only", "doesn't bring these up unless Francesca does" in blk, True)
+_c, soc._RAISE_CHANCE = soc._RAISE_CHANCE, 0.0
+check("out of the blue: usually not in there at all", soc.format_for_prompt(L, F, unprompted=True), "")
+soc._RAISE_CHANCE = 1.0
+one = soc.format_for_prompt(L, F, unprompted=True)
+check("...when it is: one post, in passing", one.count("Francesca posted") == 1 and "or not at all" in one, True)
+check("...and never again from the same sim", soc.format_for_prompt(L, F, unprompted=True), "")
+check("a second sim may", "Francesca posted" in soc.format_for_prompt(M, F, unprompted=True), True)
+_p = soc._load()["posts"][-1]
+check("no third one", (_p["raised_by"], soc._may_raise(_p, "999")), (["2", "3"], False))
+soc._RAISE_CHANCE = _c
+_n = sum(soc._may_raise({"id": f"p{i}"}, "2") for i in range(1000))
+check("about one in five", 150 < _n < 250, True)
+check("still there when answering", "Francesca posted" in soc.format_for_prompt(L, F), True)
 
 L.allow_fame = False
 check("allow_fame False -> no fame added", soc._add_fame(L, 0.5), 0)

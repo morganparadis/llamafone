@@ -705,6 +705,22 @@ class LlamafoneRelMessagesInteraction(_LlamafoneRelPanelBase):
         _show_thread(sim_info, thread)
 
 
+class LlamafoneRelPictureInteraction(_LlamafoneRelPanelBase):
+    """Relationships panel > Llamafone > Send Picture: camera, message, sent
+    to the clicked sim."""
+    _kind = "picture"
+
+    def _fire(self):
+        from . import photos
+        sim_info = getattr(self.sim, "sim_info", None) or self.sim
+        params = getattr(self, "interaction_parameters", None) or {}
+        target_si = _picked_sim_info(params.get("picked_item_ids"))
+        if target_si is None:
+            notifications.show_error("Couldn't tell which sim you picked. Try again.")
+            return
+        photos.send_picture(sim_info, target_si)
+
+
 class LlamafoneMessagesInteraction(_LlamafonePhoneInteractionBase):
     """Llamafone > Messages: every text thread, newest first, and a way to
     text from each. Reading makes no AI call, so it opens before setup too;
@@ -714,6 +730,16 @@ class LlamafoneMessagesInteraction(_LlamafonePhoneInteractionBase):
     def _fire(self):
         sim_info = getattr(self.sim, "sim_info", None) or self.sim
         _show_threads(sim_info)
+
+
+class LlamafonePictureInteraction(_LlamafonePhoneInteractionBase):
+    """Llamafone > Send Picture: pick who, then camera, message, sent."""
+
+    def _fire(self):
+        from . import photos
+        sim_info = getattr(self.sim, "sim_info", None) or self.sim
+        if not _show_recipient_picker("text", sim_info, lambda contact: photos.send_picture(sim_info, contact["sim_info"])):
+            notifications.show_error("Couldn't open the list of people.")
 
 
 class LlamafonePhotosInteraction(_LlamafonePhoneInteractionBase):

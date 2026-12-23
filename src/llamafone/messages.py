@@ -96,6 +96,40 @@ def _anchor_names(anchor_sim):
     return first, names
 
 
+# Texts on their way: the journal gets a text together with its reply, so
+# until then Messages would look as if it never went out.
+_sending = []
+
+
+def sending(anchor_id, other_id, other_name, text):
+    """The player just sent this. Pass the result to sent() when the reply
+    is in the journal, or the text failed."""
+    from . import milestones, save_id
+    item = {"save": save_id.get_current_save_id(), "anchor": str(anchor_id), "other": str(other_id), "name": other_name,
+            "text": text, "ticks": milestones._now_sim_ticks()}
+    if text and other_id:
+        _sending.append(item)
+    return item
+
+
+def sent(item):
+    _sending[:] = [i for i in _sending if i is not item]
+
+
+def _add_sending(threads, anchor_id, anchor_first):
+    from . import save_id
+    save = save_id.get_current_save_id()
+    for i in list(_sending):
+        if i["save"] != save or i["anchor"] != str(anchor_id):
+            continue
+        key = "d:" + i["other"]
+        t = threads.setdefault(key, {"key": key, "kind": "direct", "title": i["name"], "other_id": i["other"],
+                                     "messages": [], "last_ticks": None, "order": len(threads)})
+        t["messages"].append((i["ticks"], anchor_first, _tidy(i["text"])))
+        if i["ticks"] is not None:
+            t["last_ticks"] = i["ticks"]
+
+
 def list_threads(anchor_sim):
     """Every text thread for this household sim, newest first. Each is a
     dict: key, kind ('direct' or 'group'), title, other_id (direct only),
@@ -133,6 +167,7 @@ def list_threads(anchor_sim):
         if ticks is not None:
             t["last_ticks"] = ticks
 
+    _add_sending(threads, anchor_id, anchor_first)
     try:
         groups = group_texts.list_active_groups(anchor_id) if anchor_id is not None else []
     except Exception:

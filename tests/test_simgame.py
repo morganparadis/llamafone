@@ -80,7 +80,7 @@ _ages = cleo.age, ada.age
 cleo.age, ada.age = ada.age, cleo.age
 chk("a child who's older than their parent is still the child", (kid(cleo, {}, recipient=ada), kid(ada, {}, recipient=cleo)) == ("Daughter", "Mother"), (kid(cleo, {}, recipient=ada), kid(ada, {}, recipient=cleo)))
 cleo.age, ada.age = _ages
-chk("work", ctx.get_sim_work_status(ada) == "supposed to be at work right now", ctx.get_sim_work_status(ada))
+chk("work", ctx.get_sim_work_status(ada) == "scheduled for work right now", ctx.get_sim_work_status(ada))
 chk("contacts have scores", {c["name"]: c["friendship"] for c in g.contacts(ada)}.get("Eli Stone") == 40, g.contacts(ada))
 again = json.loads(json.dumps(capture.Capture().world()))
 by_name = {c["name"]: c for c in g.contacts(ada)}
@@ -90,6 +90,14 @@ gus = {c["name"]: c for c in g.contacts(ben)}["Gus Moor"]
 said = g.phone._describe_relationship(gus, recipient=ben)
 chk("a dating couple: status and feelings reach the prompt", "Dating" in gus["status"] and "Romantic feelings: strong romantic attraction" in said, said)
 st = {c["name"]: c for c in g.contacts(ada)}["Eli Stone"]["status"], {c["name"]: c for c in g.contacts(g.sim("Eli Stone"))}["Ada Bright"]["status"]
+import llamafone.messages as _msgs
+chk("work hours are background", "background only" in g.phone._describe_relationship({c["name"]: c for c in g.contacts(ben)}["Ada Bright"], recipient=ben))
+_eli = g.sim("Eli Stone")
+_i = _msgs.sending(ada.sim_id, _eli.sim_id, "Eli Stone", "on my way!")
+_t = _msgs.direct_thread(ada, _eli.sim_id)
+chk("a text shows in Messages before its reply", _t is not None and _t["messages"][-1][1:] == ("Ada", "on my way!"), _t)
+_msgs.sent(_i); _t = _msgs.direct_thread(ada, _eli.sim_id)
+chk("...once: the journal has it from then on", _t is None or "on my way!" not in str(_t["messages"]), _t)
 chk("a feeling is told the right way around: the game files it under who it's about", "They feel Furious" in st[0] and "You feel Furious" not in st[0]
     and "Furious" not in st[1], st)
 L = g.phone._romance_label

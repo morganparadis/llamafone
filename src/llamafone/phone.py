@@ -3594,13 +3594,14 @@ def _household_already_told_line(sender_si, recipient):
         return ""
 
 
-def _describe_relationship(contact, recipient=None, private=True):
+def _describe_relationship(contact, recipient=None, private=True, unprompted=False):
     """Build a detailed character description for the prompt.
     All facts are explicitly labeled as belonging to the contact, not the player,
     to prevent attribute bleed in the AI's response.
     recipient is the household sim being contacted (for family relationship lookup).
     private=False when other sims will read the result (group texts, Llamagram):
-    leaves out the core memories only these two share."""
+    leaves out the core memories only these two share.
+    unprompted=True when the contact starts the text or call."""
     name = contact['name']
     parts = [f"=== Character: {name} (NOT the player) ==="]
 
@@ -3644,7 +3645,8 @@ def _describe_relationship(contact, recipient=None, private=True):
                     work_status = _service_npc.transform_work_status(work_status, si)
                 except Exception:
                     pass
-                parts.append(f"{name} is {work_status}")
+                parts.append(f"{name} is {work_status} (background only: {name}'s message isn't about "
+                             f"being at work or taking a break, unless they're asked)")
         except Exception:
             pass
 
@@ -4022,7 +4024,7 @@ def _describe_relationship(contact, recipient=None, private=True):
     if si is not None and recipient is not None:
         try:
             from . import social
-            sblock = social.format_for_prompt(si, recipient)
+            sblock = social.format_for_prompt(si, recipient, unprompted=unprompted)
             if sblock:
                 parts.append(sblock)
         except Exception:
@@ -4292,7 +4294,7 @@ def generate_call_for(recipient, contact, callback=None, output=None):
     language = config.get_language()
     system = _CALL_SYSTEM.format(language=language,
                                  distance_rule=_distance_rule("the caller", "the player"))
-    rel_desc = _describe_relationship(contact, recipient=recipient)
+    rel_desc = _describe_relationship(contact, recipient=recipient, unprompted=True)
 
     contact_id = getattr(contact.get("sim_info"), "sim_id", None)
     recipient_sim_id = getattr(recipient, "sim_id", None)
@@ -4416,7 +4418,7 @@ def generate_text_for(recipient, contact, callback=None, output=None,
     language = config.get_language()
     system = system_override if system_override else _TEXT_SYSTEM.format(
         language=language, distance_rule=_distance_rule("the sender", "the player"))
-    rel_desc = _describe_relationship(contact, recipient=recipient)
+    rel_desc = _describe_relationship(contact, recipient=recipient, unprompted=True)
 
     contact_id = getattr(contact.get("sim_info"), "sim_id", None)
     recipient_sim_id = getattr(recipient, "sim_id", None)
@@ -4624,7 +4626,13 @@ def generate_reply(player_message, callback=None, output=None):
         f"Write {other_name}'s reply (1-3 short text messages)."
     )
 
+    from . import messages
+    on_its_way = messages.sending(main_sim_id, contact_id, other_name, player_message) \
+        if conversation.get("kind", "text") == "text" else None
+
     def _on_result(text, error):
+        if error or not text:
+            messages.sent(on_its_way)
         if error:
             # Errors fire immediately; no point delaying a failure popup.
             if history and history[-1]["role"] == "you":
@@ -4668,6 +4676,7 @@ def generate_reply(player_message, callback=None, output=None):
                     sim_id=contact_id,
                     recipient_id=main_sim_id,
                 )
+                messages.sent(on_its_way)
                 title = f"Reply from {other_name}"
                 sender_si = contact.get("sim_info")
                 shown = False
@@ -4851,7 +4860,13 @@ def send_text(contact, player_message, callback=None, output=None,
     if prompt_suffix:
         prompt = prompt + "\n\n" + prompt_suffix
 
+    from . import messages
+    on_its_way = messages.sending(main_sim_id, contact_id, other_name,
+                                  photos.with_caption(None, player_message) if photo else player_message)
+
     def _on_send_text_result(text, error):
+        if error or not text:
+            messages.sent(on_its_way)
         if photo and photos.switched(began):
             return
         if error:
@@ -4889,6 +4904,7 @@ def send_text(contact, player_message, callback=None, output=None,
                 sim_id=contact_id,
                 recipient_id=main_sim_id,
             )
+            messages.sent(on_its_way)
             title = f"Reply from {other_name}"
             sender_si = contact.get("sim_info")
             shown = False

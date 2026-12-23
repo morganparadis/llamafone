@@ -22,6 +22,7 @@ _PHONE_INTERACTION_NAMES = (
     "Llamafone_Call",
     "Llamafone_Text",
     "Llamafone_Messages",
+    "Llamafone_Picture",
     "Llamafone_Photos",
     "Llamafone_Dating",
     "Llamafone_Post",
@@ -37,6 +38,7 @@ _RELATION_PANEL_INTERACTION_NAMES = (
     "Llamafone_RelCall",
     "Llamafone_RelText",
     "Llamafone_RelMessages",
+    "Llamafone_RelPicture",
 )
 
 

@@ -8,9 +8,11 @@ file stays clean and user-edited. Settings in the JSON override config.
 """
 import json
 import os
+import threading
 import configparser
 
 _config = None
+_config_lock = threading.RLock()
 _CONFIG_FILENAME = "llamafone.cfg"
 _SETTINGS_FILENAME = "Llamafone_Settings.json"
 _SECTION = "llamafone"
@@ -589,9 +591,17 @@ def _set_cfg_value(key, value, section=None):
 
 
 def get_config():
+    return _config or _read_config()
+
+
+def _read_config(again=False):
+    """Other threads never see it half loaded: that looked like no settings,
+    so a request made at that moment had no API key."""
     global _config, _last_config_path
-    if _config is None:
-        _config = configparser.ConfigParser()
+    with _config_lock:
+        if _config is not None and not again:
+            return _config
+        cfg = configparser.ConfigParser()
         path = _find_config_file()
         _last_config_path = path
         if path:
@@ -600,27 +610,26 @@ def get_config():
             # Windows default codepage can fail on non-English systems,
             # which silently left every setting at its default.
             try:
-                _config.read(path, encoding="utf-8-sig")
+                cfg.read(path, encoding="utf-8-sig")
             except UnicodeDecodeError:
                 # An older cfg saved as ANSI with an accented character:
                 # read it the way earlier versions did.
-                _config = configparser.ConfigParser()
+                cfg = configparser.ConfigParser()
                 try:
-                    _config.read(path)
+                    cfg.read(path)
                 except Exception as e:
                     _log(f"could not read {path}: {type(e).__name__}: {e}")
             except Exception as e:
                 _log(f"could not read {path}: {type(e).__name__}: {e}")
-            _log(f"loaded {path} (provider={_config.get(_SECTION, 'provider', fallback='claude')})")
+            _log(f"loaded {path} (provider={cfg.get(_SECTION, 'provider', fallback='claude')})")
         else:
             _log("no llamafone.cfg found; using defaults")
-    return _config
+        _config = cfg
+        return cfg
 
 
 def reload_config():
-    global _config
-    _config = None
-    return get_config()
+    return _read_config(again=True)
 
 
 def get_api_key():

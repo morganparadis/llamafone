@@ -540,6 +540,24 @@ def add_moment(text, members, ticks, key):
         return False
 
 
+def retell_moment(key, ticks, old, new):
+    """A feeling the game added after the moment was written down. Never
+    touches one the player edited or removed."""
+    try:
+        with _lock:
+            path = _save_id.data_path(_FILENAME)
+            data = _load(path)
+            m = next((m for m in (data or {}).get("memories", ()) if m.get("source") == f"moment:{key}" and m.get("ticks") == ticks
+                      and m.get("text") == old and not m.get("edited") and not m.get("removed")), None)
+            if m is None:
+                return False
+            m["text"] = new
+            return bool(_save(data, path))
+    except Exception as e:
+        _log(f"retell_moment failed: {type(e).__name__}: {e}")
+        return False
+
+
 # ---------------------------------------------------------------------------
 # Conversations
 # ---------------------------------------------------------------------------

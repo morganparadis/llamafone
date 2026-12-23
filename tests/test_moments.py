@@ -98,9 +98,15 @@ FISH = "super_Ponds_Fishing_GoFishing"
 fresh(); t = play(FISH, WALT, MILEY)
 chk("grandpa took me fishing", t == ["Walt Hansen took Miley Hansen fishing at Lakeside in Granite Falls one afternoon. Both of them were happy."], t)
 chk("both remember it, and a pop-up says so", set(mems()[0]["members"]) == {"1", "2"} and mems()[0]["kind"] == "moment" and POP == t)
+fresh(); busy(FISH, WALT, MILEY); go(40); chk("not yet", not mems() and not POP); go(20); chk("pops up while they're still at it", len(mems()) == len(POP) == 1, POP)
+go(120); chk("...once", len(mems()) == len(POP) == 1, POP)
+fresh(); MILEY.mood = "Mood_Uncomfortable"; busy(FISH, WALT, MILEY); go(60); chk("hungry: waits", not mems()); MILEY.mood = "Mood_Happy"; go(10); chk("...until the mood lifts", len(mems()) == 1)
+fresh(); busy(FISH, WALT, MILEY); go(10); busy(FISH, WALT, MILEY, MAX); go(60); chk("joined in later: in it too", len(mems()) == 1 and set(mems()[0]["members"]) == {"1", "2", "7"}, mems())
+fresh(); busy(FISH, WALT, MILEY); go(60); cm.edit(mems()[0]["id"], "My own words."); mo.on_feeling(2, 1, "sentiment Bit Actor Close To Target S T generic"); busy(None); go(80)
+chk("the player's own words stay", [m["text"] for m in mems()] == ["My own words."], mems())
 fresh(); busy(FISH, WALT, MILEY); go(60)
 mo.on_feeling(2, 1, "sentiment Bit Actor Close To Target S T quality Time"); busy(None); go(80); t = [m["text"] for m in mems()]
-chk("the game's feeling is what's told", t and t[0].endswith("one afternoon. Miley came away feeling close to Walt."), t)
+chk("the game's feeling is what's told", len(t) == 1 and len(POP) == 1 and t[0].endswith("one afternoon. Miley came away feeling close to Walt."), t)
 fresh(); busy(FISH, WALT, MILEY); go(60); mo.on_feeling(2, 1, "sentiment Bit Actor Close To Target S T generic"); mo.on_feeling(1, 2, "sentiment Bit Actor Close To Target S T generic")
 busy(None); go(80); chk("felt by both", mems()[0]["text"].endswith("came away feeling close to each other."), mems())
 
@@ -118,7 +124,7 @@ fresh(); NOW[0] += 8 * 60 * 1500; mo.poll(); t = play("Solo_Stargazing", WALT, M
 fresh(); MILEY.sim.position, BEA.sim.position, MAX.sim.position = Pos(120), Pos(120), Pos(0)
 STRANGERS.add(7); t = play(FISH, WALT, MAX, MILEY, BEA); STRANGERS.discard(7); chk("each beside somebody else, far apart: nothing", t == [], t)
 fresh(); busy(FISH, WALT, FRAN); go(60); busy(FISH, FRAN, MILEY); go(90); busy(None); go(80)
-chk("who left isn't with who came later", len(mems()) == 1 and set(mems()[0]["members"]) == {"2", "3"}, mems())
+chk("who left isn't with who came later", len(mems()) == 1 and set(mems()[0]["members"]) == {"1", "3"}, mems())
 fresh(); busy(FISH, WALT, MILEY); go(80, step=40); busy(None); go(80); chk("seen only twice at top speed: not enough", mems() == [], mems())
 fresh(); FRAN.mood, WALT.mood = "Mood_Happy", "Mood_Focused"; t = play(FISH, WALT, FRAN); chk("different moods: not claimed", t and t[0].endswith("one afternoon."), t)
 
@@ -149,9 +155,12 @@ cm.remove(next(m for m in mems() if m["source"] == "moment:chess")["id"]); NOW[0
 chk("removed stays removed", len(play("Chess_Social", WALT, MILEY)) == 3)
 
 # --- saves and time ---
-fresh(); busy(FISH, WALT, MILEY); go(60); SAVE[0] = "Other"; busy(None); go(80); chk("another save loaded: dropped", mems() == []); SAVE[0] = "Slot"
-fresh(); busy(FISH, WALT, MILEY); go(60); NOW[0] -= DAY; busy(None); go(80); chk("an earlier time loaded: dropped", mems() == [])
-fresh(); busy(FISH, WALT, MILEY); go(60); ZONE.id = 100; busy(None); go(10); chk("leaving the lot ends it, at the right place", mems() and "Lakeside" in mems()[0]["text"], mems()); ZONE.id = 300
+def late():                  # only becomes a memory when it's over, thanks to a feeling
+    fresh(); MILEY.mood = "Mood_Sad"; busy(FISH, WALT, MILEY); go(60); busy(None); mo.on_feeling(2, 1, "sentiment Bit Actor Close To Target S T generic")
+late(); go(80); chk("a feeling right after: told when it's over", len(mems()) == 1, mems())
+late(); SAVE[0] = "Other"; go(80); chk("another save loaded: dropped", mems() == []); SAVE[0] = "Slot"
+late(); NOW[0] -= DAY; go(80); chk("an earlier time loaded: dropped", mems() == [])
+late(); ZONE.id = 100; go(10); chk("leaving the lot ends it, at the right place", mems() and "Lakeside" in mems()[0]["text"], mems()); ZONE.id = 300
 fresh(); play(FISH, WALT, MILEY); NOW[0] -= 5 * DAY; mo.poll(); chk("undone by an older save: happens again, one memory", len(play(FISH, WALT, MILEY)) == 1 and mems()[0]["ticks"] < 96 * DAY, mems())
 fresh(); busy(FISH, WALT, MILEY)
 for _ in range(20): mo.poll()

@@ -10,14 +10,17 @@ where, what part of the day, and how they felt. The AI writes none of it.
 Kept rare on purpose:
   - each pair remembers each activity once;
   - a sim gets at most one everyday moment per in-game day;
-  - anyone in a bad mood at the end is left out, unless the game says the two
-    came away closer.
+  - anyone in a bad mood is left out until it lifts, unless the game says the
+    two came away closer.
+
+It's written down, with a pop-up, as soon as they've been at it long enough.
+A feeling the game adds after that goes into the same memory.
 
 A few feelings are a memory on their own (saving someone's life, comfort
 after a death, trust regained). interactions.py passes on every feeling
 ("sentiment") the game adds.
 
-All timing is the game clock. Nothing here is stored until a moment is over.
+All timing is the game clock.
 """
 import datetime
 import os
@@ -251,6 +254,7 @@ def poll():
         if _last_look is not None and _last_look[:2] == (save, zone) and now >= _last_look[2]:
             step = min(_MAX_STEP, (now - _last_look[2]) / _MINUTE)
         _last_look = (save, zone, now)
+        ready = []
         for key, (sims, pairs, leads) in _look(now).items():
             m = _open.get((zone, key))
             if m is None or m["save"] != save:
@@ -263,13 +267,17 @@ def poll():
                 m["pairs"][p] = (minutes + (step if looks else 0), looks + 1)
             for i, sim in sims.items():
                 m["mood"][i] = _mood(sim.sim_info)
+            if "made" not in m and _long(m):
+                ready.append(m)
         over = [k for k, m in _open.items() if m["save"] != save or now < m["last"]
                 or k[0] != zone or now - m["last"] > _GAP * _MINUTE]
         ended = [_open.pop(k) for k in over]
         _feelings[:] = [f for f in _feelings if 0 <= now - f[0] <= _DAY]
+    for m in ready:
+        _write_down(m)
     for m in sorted(ended, key=lambda m: m["last"]):
         if m["save"] == save and m["last"] <= now:      # otherwise another save or an earlier time was loaded
-            _finish(m)
+            _retell(m) if "made" in m else _write_down(m, over=True)
 
 
 def on_feeling(actor_id, target_id, bit_name):
@@ -361,12 +369,22 @@ def _describe(m, sis, felt):
     return text
 
 
-def _finish(m):
+def _need(m):
+    return next(a[2] for a in _ACTIVITIES if a[0] == m["key"])
+
+
+def _long(m, share=1):
+    """{pair: minutes} who've been at it together long enough."""
+    return {p: minutes for p, (minutes, looks) in m["pairs"].items() if minutes >= _need(m) * share and looks >= _LOOKS}
+
+
+def _write_down(m, over=False):
+    """Make the memory if it's one by now. Tried at every look, and once more
+    when the moment is over."""
     from . import core_memories
     try:
-        need = next(a[2] for a in _ACTIVITIES if a[0] == m["key"])
-        long = {p: minutes for p, (minutes, looks) in m["pairs"].items() if minutes >= need and looks >= _LOOKS}
-        sis = {i: core_memories._sim(i) for p in long for i in p}
+        long, there = _long(m), _long(m, 0.5)       # someone who joined in later belongs in it too
+        sis = {i: core_memories._sim(i) for p in there for i in p}
         sis = {i: s for i, s in sis.items() if s is not None}
         household = core_memories._household_ids()
         felt = _felt(set(sis), m["start"], m["last"] + _GAP * _MINUTE)
@@ -374,7 +392,7 @@ def _finish(m):
         sis = {i: s for i, s in sis.items() if i in warm or not any(x in m["mood"].get(i, "") for x in _BAD_MOODS)}
 
         def _together(a, b):
-            return long.get((min(a, b), max(a, b)), 0)
+            return there.get((min(a, b), max(a, b)), 0)
 
         def _close(a, b):          # one of the two from the played household
             return (str(a) in household or str(b) in household) and (
@@ -382,8 +400,9 @@ def _finish(m):
                 or any({x, y} == {a, b} for x, y, _w in felt))
         close = [p for p in long if p[0] in sis and p[1] in sis and _close(*p)]
         if not close:
-            _log(f"{m['key']} over, no memory: longest {max([mi for mi, _l in m['pairs'].values()] or [0]):.0f} of {need} min side by side, "
-                 f"{len(long)} pair(s) long enough, moods {sorted(m['mood'].values())}")
+            if over:
+                _log(f"{m['key']} over, no memory: longest {max([mi for mi, _l in m['pairs'].values()] or [0]):.0f} of {_need(m)} min side by side, "
+                     f"{len(long)} pair(s) long enough, moods {sorted(m['mood'].values())}")
             return False
         # The two who spent longest, then whoever was there with all of them.
         ids = list(max(close, key=lambda p: (long[p], -p[0], -p[1])))
@@ -392,15 +411,34 @@ def _finish(m):
                 ids.append(i)
         group = sorted((sis[i] for i in ids), key=lambda s: (_age(s) in _KIDS, -max(_together(s.sim_id, j) for j in ids), s.sim_id))
         keep = set(ids)
+        if m.get("tried") == keep:
+            return False           # turned down already: they have this one, or one today
         text = _describe(m, group, [f for f in felt if f[0] in keep and f[1] in keep])
         if not text:
             return False
         made = core_memories.add_moment(text, {s.sim_id: core_memories._name(s) for s in group}, m["last"], m["key"])
-        _log(f"{m['key']} over: {'memory made' if made else 'no memory (already have one, or one today)'}")
+        _log(f"{m['key']}: {'memory made' if made else 'no memory (already have one, or one today)'}")
+        if made:
+            m["made"] = (m["last"], text, group)
+        else:
+            m["tried"] = keep
         return made
     except Exception as e:
-        _log(f"finishing {m.get('key')}: {type(e).__name__}: {e}")
+        _log(f"writing down {m.get('key')}: {type(e).__name__}: {e}")
         return False
+
+
+def _retell(m):
+    """It's over: add how they came away from it, if the game said so since."""
+    from . import core_memories
+    try:
+        ticks, old, group = m["made"]
+        felt = _felt({s.sim_id for s in group}, m["start"], m["last"] + _GAP * _MINUTE)
+        new = _describe(m, group, felt) if felt else None
+        if new and new != old and core_memories.retell_moment(m["key"], ticks, old, new):
+            _log(f"{m['key']}: how they felt was added")
+    except Exception as e:
+        _log(f"retelling {m.get('key')}: {type(e).__name__}: {e}")
 
 
 def _loop():

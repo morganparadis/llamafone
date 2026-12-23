@@ -40,8 +40,8 @@ class Pos:
 
 
 class SI:
-    def __init__(self, i, f, l, age="ADULT", hh=None, species="HUMAN"):
-        self.sim_id, self.first_name, self.last_name, self.age, self.species = i, f, l, "Age." + age, "Species." + species
+    def __init__(self, i, f, l, age="ADULT", hh=None, species="1"):       # what the real game says for a human
+        self.sim_id, self.first_name, self.last_name, self.age, self.species = i, f, l, "Age." + age, species
         self.mood, self.household, self.is_dead = "Mood_Happy", hh, False
         self.sim = types.SimpleNamespace(sim_info=self, sim_id=i, is_sim=True, position=Pos(0), si_state=[])
     def get_mood(self): return type(self.mood, (), {}) if self.mood else None
@@ -50,8 +50,9 @@ class SI:
 HOME, WALTS = types.SimpleNamespace(home_zone_id=100), types.SimpleNamespace(home_zone_id=200)
 WALT = SI(1, "Walt", "Hansen", "ELDER", WALTS); MILEY = SI(2, "Miley", "Hansen", "CHILD", HOME)
 FRAN = SI(3, "Francesca", "Hansen", "YOUNGADULT", HOME); BEA = SI(4, "Bea", "Stranger"); BABY = SI(5, "Otto", "Hansen", "INFANT", HOME)
-REX = SI(6, "Rex", "Hansen", "ADULT", HOME, species="DOG"); MAX = SI(7, "Max", "Hansen", "TEEN", HOME)
+REX = SI(6, "Rex", "Hansen", "ADULT", HOME, species="Species.DOG"); MAX = SI(7, "Max", "Hansen", "TEEN", HOME)
 SIMS = {s.sim_id: s for s in (WALT, MILEY, FRAN, BEA, BABY, REX, MAX)}
+CAT = SI(8, "Tom", "Hansen", "ADULT", HOME, species="3"); CAT.is_human = False; MAX.is_human = True
 ZONE = types.SimpleNamespace(id=300, is_zone_running=True)
 svc = types.ModuleType("services")
 svc.sim_info_manager = lambda: types.SimpleNamespace(get=SIMS.get, instanced_sims_gen=lambda: iter([s.sim for s in SIMS.values()]))
@@ -63,6 +64,7 @@ sys.modules["services"] = svc
 import llamafone.core_memories as cm
 import llamafone.moments as mo
 import llamafone.trips as trips
+chk("humans and pets, the way the game tells them apart", [mo._is_person(s) for s in (WALT, MILEY, MAX, BABY, REX, CAT)] == [True, True, True, False, False, False])
 DAY = 1500 * 60 * 24
 NOW = [100 * DAY + 14 * 1500 * 60]
 cm._now_ticks = lambda: NOW[0]

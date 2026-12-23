@@ -146,8 +146,12 @@ def _age(si):
 
 
 def _is_person(si):
-    species = str(getattr(si, "species", "") or "").upper()
-    return (not species or "HUMAN" in species) and _age(si) in _KIDS + _GROWN
+    human = getattr(si, "is_human", None)
+    if human is None:
+        # The game's text for a human is just "1".
+        species = str(getattr(si, "species", "") or "").upper()
+        human = species in ("", "1") or "HUMAN" in species
+    return bool(human) and _age(si) in _KIDS + _GROWN
 
 
 def _mood(si):

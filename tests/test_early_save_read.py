@@ -48,7 +48,7 @@ class Service:
 E_ = lambda t, v=1: {"text": t, "value": v}
 SIM = {"id": 1, "first_name": "Ada", "last_name": "Bright", "household_id": 100, "zone_id": 9, "is_dead": False, "is_ghost": False, "is_pregnant": False,
        "spouse_sim_id": None, "is_human": True, "is_male": False, "is_female": True, "age_progress": 3.5, "allow_fame": True, "age": E_("Age.ADULT", 32),
-       "gender": E_("Gender.FEMALE", 8192), "species": E_("Species.HUMAN"), "death_type": None, "has_household": True, "here": 9, "mood": "Mood_Happy",
+       "gender": E_("Gender.FEMALE", 8192), "species": E_("1"), "death_type": None, "has_household": True, "here": 9, "mood": "Mood_Happy",
        "buffs": [], "fame": 0, "aspiration": None, "personality_traits": [], "traits": [], "skills": [], "careers": [],
        "family": {"mother": None, "father": None, "children": []}, "relationships": {}}
 WORLD = {"format": 1, "version": "test", "now": {"ticks": 10 ** 10}, "active_household": 100, "active_sim": 1, "zone": 9, "lot_name": "Home", "sims": {"1": SIM},

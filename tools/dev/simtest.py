@@ -94,7 +94,7 @@ class Runner:
         for r in g.requests:
             problems += prompt_problems(g, r, people)
         for s in g.shown:
-            if re.search(r"\b(?:MOOD|CORE_MEMORY|PHOTO)\s*:", s["text"] or ""):
+            if re.search(r"\b(?:MOOD|CORE_MEMORY|PHOTO|COMING)\s*:", s["text"] or ""):
                 problems.append("a hidden tag shows in a pop-up")
             if re.search(r"\{[a-z_]+\}", s["title"] + (s["text"] or "")):
                 problems.append("a pop-up has a blank that wasn't filled in: " + (s["text"] or s["title"])[:120])
@@ -186,6 +186,8 @@ class Runner:
                 self.photos(main, chosen)
             if hasattr(g, "core_memories") and chosen:
                 self.memory(main, chosen[0])
+                if hasattr(g, "moments"):
+                    self.everyday(main, chosen)
                 self.other_save(main, chosen[0])
         return self.results
 
@@ -227,6 +229,36 @@ class Runner:
         self.situation(f"{main.first_name} and {c['name']} share a big moment", [main, c["sim_info"]],
                        lambda: g.phone.send_text(c, "I missed you so much"), kept)
         g.ai = usual
+
+    def everyday(self, main, chosen):
+        """Two who are close watch the clouds for an hour: a memory."""
+        g = self.g
+        for c in chosen:
+            other = c["sim_info"]
+            if g.moments._is_person(other) and g.core_memories._is_close(main, other):
+                break
+        else:
+            return
+        path, were = os.path.join(g.data, "CoreMemories.json"), {s: s.raw.get("here") for s in (main, other)}
+
+        def do():
+            for s in were:
+                s.raw["here"], s.raw["doing"], s.raw["mood"] = g.world["zone"], ["generic_Stargaze"], "Mood_Fine"
+            for _ in range(13):
+                g.moments.poll()
+                g.pass_game_time(5 / 60)
+            for s in were:
+                s.raw["doing"] = []
+            for _ in range(3):
+                g.pass_game_time(0.5)
+                g.moments.poll()
+
+        def kept():
+            text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+            return [] if "watched the clouds" in text or "watched the stars" in text else ["no memory was made"]
+        self.situation(f"{main.first_name} and {c['name']} cloudgaze together", list(were), do, kept, expect=0)
+        for s, here in were.items():
+            s.raw["here"] = here
 
     def other_save(self, main, c):
         """The player loads another save while a reply is on its way."""

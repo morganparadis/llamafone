@@ -34,7 +34,7 @@ def chk(label, cond, extra=""):
 class SI:
     def __init__(self, i, f, l, age="YOUNGADULT", male=False, hh=None):
         self.sim_id, self.first_name, self.last_name, self.age, self.is_male = i, f, l, age, male
-        self.species, self.hh = "Species.HUMAN", hh
+        self.species, self.hh = "1", hh
         self.household = types.SimpleNamespace(sim_info_gen=lambda: iter([s for s in SIMS.values() if s.hh == self.hh]))
         self.objs = []
     def get_sim_instance(self, **k): return types.SimpleNamespace(inventory_component=self.objs)

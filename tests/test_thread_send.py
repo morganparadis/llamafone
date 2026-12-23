@@ -31,7 +31,7 @@ def chk(label, cond, extra=""):
 
 class SI:
     def __init__(self, i, f, l, hh):
-        self.sim_id, self.first_name, self.last_name, self.age, self.species = i, f, l, "YOUNGADULT", "Species.HUMAN"
+        self.sim_id, self.first_name, self.last_name, self.age, self.species = i, f, l, "YOUNGADULT", "1"
         self.household = types.SimpleNamespace(id=hh)
         self.relationship_tracker = types.SimpleNamespace(_relationships={}, target_sim_gen=lambda: iter(()))
 

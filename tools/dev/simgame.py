@@ -236,7 +236,8 @@ class Sim(Thing):
         self.get_mood = lambda: _named(d["mood"]) if d.get("mood") else None
         self.get_active_buff_types = lambda: [_named(b) for b in d.get("buffs") or ()]
         self.get_sim_instance = lambda **_k: None if not d.get("here") else types.SimpleNamespace(
-            zone_id=d["here"], sim_info=self, sim_id=self.sim_id, inventory_component=[],
+            zone_id=d["here"], is_sim=True, position=types.SimpleNamespace(x=0, y=0, z=0),
+            si_state=[_named(n)() for n in d.get("doing") or ()], sim_info=self, sim_id=self.sim_id, inventory_component=[],
             _phone_affordances=tuple(type(n, (), {}) for n in ("photography_TakeSelfie_CellPhone", "photography_TakePhoto_CellPhone")),
             push_super_affordance=lambda action, target, context: self._snap())
 
@@ -442,10 +443,11 @@ class Game:
                 funds=types.SimpleNamespace(money=h.get("funds")),
                 sim_info_gen=lambda h=h: iter([self.sims[s] for s in h["sims"] if s in self.sims]))
         zones = {int(z): f for z, f in w.get("zones", {}).items() if f}
-        zone = Thing("zone", id=w.get("zone"), is_in_build_buy=False, lot=types.SimpleNamespace(lot_name=w.get("lot_name")))
+        zone = Thing("zone", id=w.get("zone"), is_zone_running=True, is_in_build_buy=False, lot=types.SimpleNamespace(lot_name=w.get("lot_name")))
 
         def manager(d): return Thing("manager", get=lambda i, default=None: d.get(i, default), values=lambda: list(d.values()),
-                                     get_all=lambda: list(d.values()), keys=lambda: list(d))
+                                     get_all=lambda: list(d.values()), keys=lambda: list(d),
+                                     instanced_sims_gen=lambda: iter([i for i in (s.get_sim_instance() for s in d.values() if isinstance(s, Sim)) if i]))
         active = self.sims.get(w.get("active_sim"))
         client = types.SimpleNamespace(active_sim=types.SimpleNamespace(sim_info=active, sim_id=active.sim_id if active else None) if active else None,
                                        active_sim_info=active)

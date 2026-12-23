@@ -24,7 +24,7 @@ NOW = 100 * DAY + 10 * HOUR
 def sim(i, first, hh, age="YOUNGADULT", **k):
     d = {"id": i, "first_name": first, "last_name": "Test", "household_id": hh, "zone_id": 0, "is_dead": False, "is_ghost": False, "is_pregnant": False,
          "spouse_sim_id": None, "is_human": True, "is_male": False, "is_female": True, "age_progress": 1, "allow_fame": True, "age": E("Age." + age, 16),
-         "gender": E("Gender.FEMALE", 4096), "species": E("Species.HUMAN"), "death_type": None, "has_household": hh == 100, "here": None, "mood": "Mood_Happy",
+         "gender": E("Gender.FEMALE", 4096), "species": E("1"), "death_type": None, "has_household": hh == 100, "here": None, "mood": "Mood_Happy",
          "buffs": [], "fame": 0, "aspiration": None, "personality_traits": [], "traits": [], "skills": [], "careers": [],
          "family": {"mother": None, "father": None, "children": []}, "relationships": {}}
     d.update(k)

@@ -28,7 +28,7 @@ DAY = 1500 * 60 * 24
 def sim(i, first, last, hh, age="YOUNGADULT", male=False, **k):
     d = {"id": i, "first_name": first, "last_name": last, "household_id": hh, "zone_id": 0, "is_dead": False, "is_ghost": False,
          "is_pregnant": False, "spouse_sim_id": None, "is_human": True, "is_male": male, "is_female": not male, "age_progress": 3.5,
-         "allow_fame": True, "age": E("Age." + age, 16), "gender": E("Gender.MALE" if male else "Gender.FEMALE", 4096), "species": E("Species.HUMAN"),
+         "allow_fame": True, "age": E("Age." + age, 16), "gender": E("Gender.MALE" if male else "Gender.FEMALE", 4096), "species": E("1"),
          "death_type": None, "has_household": hh == 100, "here": None, "mood": "Mood_Happy", "buffs": [], "fame": 0, "aspiration": "aspiration_Track_Love_B",
          "personality_traits": [["trait_Cheerful", 0, "TraitType.PERSONALITY"]], "traits": [["trait_Cheerful", 0, "TraitType.PERSONALITY"]], "skills": [["statistic_Skill_AdultMajor_Guitar", 4]],
          "careers": [], "family": {"mother": None, "father": None, "children": []}, "relationships": {}}

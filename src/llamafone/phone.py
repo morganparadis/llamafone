@@ -4868,6 +4868,7 @@ def send_text(contact, player_message, callback=None, output=None,
         if error or not text:
             messages.sent(on_its_way)
         if photo and photos.switched(began):
+            messages.sent(on_its_way)
             return
         if error:
             notifications.show_error(error, output=output)

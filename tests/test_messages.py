@@ -251,28 +251,35 @@ chk("row text: when + last line", M.last_when(dawn) == "Yesterday" and M.preview
 chk("untimed thread says 'A while ago'", M.last_when(ts[-1]) == "A while ago")
 chk("Aksel sees his own group", [t["title"] for t in M.list_threads(AKSEL)] == ["Group: Luca", "Olivia Eriksen"])
 
-page = M.render(M.pages(olivia)[0], "Francesca")
+page = M.render(M.pages(olivia)[0], "Francesca", names=False)
 print("  ---\n" + page.replace("</p>", "</p>\n") + "  ---")
 DAYLINE = '<p align="center"><font size="11">{}</font></p>'
-chk("chat markup: day lines centered, mine right, theirs left, bold name on top, oldest first",
+chk("chat markup: day lines centered, mine right, theirs left, no names with one person, oldest first",
     page == DAYLINE.format("A while ago")
-    + '<p align="right"><b>Francesca</b><br>drinks later?</p>'
-    + '<p align="left"><br><b>Olivia</b><br>Yes!<br>What time works?</p>'
+    + '<p align="right">drinks later?</p>'
+    + '<p align="left"><br>Yes!<br>What time works?</p>'
     + '<p align="center"><br><font size="11">5 days ago</font></p>'
-    + '<p align="left"><b>Olivia</b><br>you up?</p>'
-    + '<p align="right"><br><b>Francesca</b><br>barely</p>'
-    + '<p align="left"><br><b>Olivia</b><br>same lol</p>')
+    + '<p align="left">you up?</p>'
+    + '<p align="right"><br>barely</p>'
+    + '<p align="left"><br>same lol</p>')
+chk("a photo reads as one, without the AI's words", M.render([(DAY, "Francesca", "[photo: a boy] maddox says hi!")], "Francesca", names=False).endswith('<p align="right"><b>Photo</b><br>maddox says hi!</p>'))
+import llamafone.journal as _j
+_ago = _j._ago_label
+_got = []
+for _j._ago_label in (lambda e, n: "~2h ago, earlier today", lambda e, n: "last night (~9h ago)", lambda e, n: "~5 min ago", lambda e, n: "3 days ago"): _got.append(M._when(1))
+_j._ago_label = _ago
+chk("plain day lines", _got == ["Earlier today", "Last night", "5 min ago", "3 days ago"])
 two = M.render([(DAY, "Olivia", "one"), (DAY, "Olivia", "two"), (DAY, "Francesca", "three")], "Francesca")
 chk("same speaker twice in a row: name once, small gap between the texts",
     two.count("<b>Olivia</b>") == 1 and '<p align="left"><font size="7"> </font><br>two</p>' in two
-    and '<p align="right"><br><b>Francesca</b><br>three</p>' in two)
+    and '<p align="right"><br>three</p>' in two)
 esc = M.render([(DAY, "Olivia", "love you <3 & A&W <b>")], "Francesca")
 chk("message text can't turn into markup", "love you &lt;3 &amp; A&amp;W &lt;b&gt;" in esc and esc.count("<b>") == 1)
 grp_page = M.render(M.pages(grp)[0], "Francesca")
 chk("group chat: every other sim on the left with their name",
     '<p align="left"><br><b>Luca</b><br>hi!</p>' in grp_page
     and '<p align="left"><br><b>Martha</b><br>hello<br>love you</p>' in grp_page
-    and '<p align="right"><b>Francesca</b><br>hey all</p>' in grp_page)
+    and '<p align="right">hey all</p>' in grp_page)
 long_t = {"messages": [(i * DAY, "Olivia", f"msg {i}") for i in range(45)]}
 ps = M.pages(long_t)
 chk("long thread: pages of 12, newest page first", [len(p) for p in ps] == [12, 12, 12, 9]
@@ -311,22 +318,22 @@ p1 = last()
 N = 6
 total = -(-len([t for t in M.list_threads(FRAN) if t["title"] == "Olivia Eriksen"][0]["messages"]) // N)
 chk("long thread: newest page first, Send / Back / Earlier messages in one window",
-    p1.title == f"Olivia Eriksen (1/{total})" and (p1.ok, p1.cancel, [b.text for b in p1.extra]) == ("Send", "Back", ["Earlier messages"])
+    p1.title == "Olivia Eriksen" and (p1.ok, p1.cancel, [b.text for b in p1.extra]) == ("Send", "Back", ["Earlier messages"])
     and has_box(p1) and p1.text.endswith("line 29</p>"))
 earlier(p1, typed="half a tho")
 p2 = last()
-chk("Earlier messages: older page, can still text there, draft kept", p2.title == f"Olivia Eriksen (2/{total})"
+chk("Earlier messages: older page, can still text there, draft kept", p2.title == "Olivia Eriksen"
     and p2.ok == "Send" and has_box(p2) and initial(p2) == "half a tho" and p2.text.endswith("line 23</p>"))
 press(p2, False, typed="half a thought")
-chk("Back from an older page: newer page, draft kept", last().title == f"Olivia Eriksen (1/{total})" and initial(last()) == "half a thought")
+chk("Back from an older page: newer page, draft kept", last().title == "Olivia Eriksen" and initial(last()) == "half a thought")
 for _ in range(total - 1):
     earlier(last())
 old = last()
-chk("oldest page has the start of the thread and no Earlier button", old.title == f"Olivia Eriksen ({total}/{total})"
+chk("oldest page has the start of the thread and no Earlier button", old.title == "Olivia Eriksen"
     and "drinks later?" in old.text and not old.extra and has_box(old))
 for _ in range(total - 1):
     press(last(), False)
-chk("Back walks to the newest page", last().title == f"Olivia Eriksen (1/{total})")
+chk("Back walks to the newest page", last().title == "Olivia Eriksen")
 press(last(), False)
 chk("Back from the newest page goes to the list", last().title == "Messages")
 JOURNAL.pop()

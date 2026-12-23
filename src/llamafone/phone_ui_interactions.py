@@ -2857,14 +2857,13 @@ def _show_thread(anchor_sim, thread, page=0, back=None):
                  else messages.pages(thread)) or [[]]
         page = max(0, min(page, len(pages) - 1))
         has_earlier = page + 1 < len(pages)
-        text = messages.render(pages[page], getattr(anchor_sim, "first_name", "") or "")
+        text = messages.render(pages[page], getattr(anchor_sim, "first_name", "") or "",
+                               names=thread.get("kind") != "direct")
         if not pages[page]:
             text = f"No texts with {thread['title'].split(' ')[0]} yet."
         if to["note"] and page == 0:
             text += f'<p align="center"><br><font size="11">{messages._esc(to["note"])}</font></p>'
         title = thread["title"]
-        if len(pages) > 1:
-            title += f" ({page + 1}/{len(pages)})"
 
         class _ThreadDialog(UiDialogTextInputOkCancel):
             def on_text_input(self, text_input_name='', text_input=''):
@@ -2956,7 +2955,9 @@ def _show_thread(anchor_sim, thread, page=0, back=None):
         dialog.add_listener(_on_response)
         # Groups too: without a picture, the game's box puts every line on the
         # left, and nobody can tell who's talking.
-        icon = to["sims"][0][0] if can_text else None
+        from . import photos
+        # A page with a photo shows it where the other sim's face would be.
+        icon = photos.shown_in(anchor_sim, [m[2] for m in pages[page]]) or (to["sims"][0][0] if can_text else None)
         if icon is not None:
             from distributor.shared_messages import IconInfoData
             dialog.show_dialog(icon_override=IconInfoData(obj_instance=icon))

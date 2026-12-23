@@ -37,7 +37,9 @@ def _when(ticks):
     if ticks is None:
         return "A while ago"
     label = journal._ago_label({"ticks": ticks}, journal._now_ingame_ticks())
-    label = label.replace(" (in-game)", "")
+    label = label.replace(" (in-game)", "").replace("~", "")
+    # "2h ago, earlier today", "last night (9h ago)": the calm half is enough
+    label = re.sub(r"^\d+h ago, | \(\d+h ago\)$", "", label)
     return label[:1].upper() + label[1:]
 
 
@@ -116,10 +118,25 @@ def sent(item):
     _sending[:] = [i for i in _sending if i is not item]
 
 
+def _photos_waiting(anchor_id):
+    """Photos that go out at the next save, as if on their way."""
+    from . import photos, save_id
+    out = []
+    try:
+        for to, words, ticks in photos.waiting_texts(anchor_id):
+            si = photos._sim(to)
+            if si is not None:
+                out.append({"save": save_id.get_current_save_id(), "anchor": str(anchor_id), "other": to, "ticks": ticks,
+                            "name": photos._name(si), "text": photos.with_caption(None, words) + " (goes out when you save)"})
+    except Exception as e:
+        photos._log(f"waiting photos in Messages: {type(e).__name__}: {e}")
+    return out
+
+
 def _add_sending(threads, anchor_id, anchor_first):
     from . import save_id
     save = save_id.get_current_save_id()
-    for i in list(_sending):
+    for i in _photos_waiting(anchor_id) + list(_sending):
         if i["save"] != save or i["anchor"] != str(anchor_id):
             continue
         key = "d:" + i["other"]
@@ -260,17 +277,18 @@ def _esc(text):
     return (text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def render(page_msgs, me):
+def render(page_msgs, me, names=True):
     """One page as a phone-style chat, in the markup the game's dialog
     renders (checked in game: bold, font size, <p align>, <br> work;
     font color and <div> don't). `me` is the player's sim's first name:
     their messages are right-aligned, everyone else's left. A small
-    centered time line starts each new day, and the name goes on top of
-    a message only when the speaker changes:
+    centered time line starts each new day. In a group (`names`), the name
+    goes on top of someone else's message when the speaker changes; with one
+    person, the window's title and the side already say who it is:
 
         <p align="center"><font size="11">Yesterday</font></p>
         <p align="left"><b>Luca</b><br>you up?</p>
-        <p align="right"><b>Francesca</b><br>barely</p>"""
+        <p align="right">barely</p>"""
     out, last_when, last_speaker = [], object(), None
     for ticks, speaker, text in page_msgs:
         when = _when(ticks)
@@ -280,11 +298,13 @@ def render(page_msgs, me):
             last_when, last_speaker = when, None
         side = "right" if speaker == me else "left"
         body = "<br>".join(_esc(l) for l in _hide_desc(text).splitlines())
+        body = re.sub(r"^\[photo\] ?(.*)", lambda m: "<b>Photo</b>" + ("<br>" + m.group(1) if m.group(1) else ""), body, flags=re.S)
         if speaker != last_speaker:
             # New speaker: a blank line, then their name (none right
             # under a day line, which already sets this block apart).
             gap = "<br>" if last_speaker is not None else ""
-            body = f"{gap}<b>{_esc(speaker)}</b><br>{body}"
+            name = f"<b>{_esc(speaker)}</b><br>" if names and speaker != me else ""
+            body = f"{gap}{name}{body}"
         else:
             # Same speaker again: a small gap so separate texts don't
             # read as one (checked in game: they ran together).

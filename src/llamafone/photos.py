@@ -9,8 +9,9 @@ looks at the actual picture.
   2. The picture: a photo is stored as a plain JPEG resource, type
      0xE88DB35F, whose instance id is the photo's canvas texture id. We ask
      the game's resource loader first, then look in this save's file on disk
-     (the game writes the picture there when it saves). If neither has it,
-     the player is asked to save first; nothing is sent.
+     (the game writes the picture there when it saves), then have the game
+     draw it to a file (_make_copy). If none of that works, the photo waits
+     for the next save.
   3. The JPEG goes to the AI with the message (api_client "images"), plus
      facts about who's in it, from the viewer's side: sims the viewer has
      never met are described, never named.
@@ -181,6 +182,10 @@ def _is_jpeg(b):
     return bool(b) and b[:3] == b"\xff\xd8\xff"
 
 
+def _is_picture(b):
+    return _is_jpeg(b) or bool(b) and b[:4] == b"\x89PNG"
+
+
 def _from_game(tex):
     """Ask with the key the game gave us for this photo, then with the type
     and group photos have in a save file."""
@@ -256,6 +261,50 @@ def _from_save_file(tex):
     return None
 
 
+_copying = threading.Lock()
+_COPY_WAIT = 6.0
+
+
+def _make_copy(si, tex, obj):
+    """A photo the game hasn't saved yet: have the game draw it to a file, as
+    its own Make Memory action does (crafting/create_photo_memory), and read
+    that. None if no file comes. Never call it on the game's thread."""
+    if obj is None or "~" in _hex(tex):
+        return None
+    try:
+        from . import shots
+        from distributor.ops import GenericProtocolBufferOp
+        from distributor.system import Distributor
+        from objects import ALL_HIDDEN_REASONS
+        from protocolbuffers import DistributorOps_pb2
+        sim, canvas = si.get_sim_instance(allow_hidden_flags=ALL_HIDDEN_REASONS), obj.canvas_component
+        if sim is None or canvas is None:
+            return None
+        ask = DistributorOps_pb2.MakeMemoryFromPhoto()
+        ask.household_id = si.household_id
+        ask.sim_ids.append(si.sim_id)
+        ask.texture_id = canvas.painting_state.texture_id
+        if canvas.painting_effect is not None:
+            ask.filter_style = canvas.painting_effect
+        if canvas.time_stamp:
+            ask.time_stamp = canvas.time_stamp
+        root = os.path.dirname(_save_id._saves_folder().rstrip("/\\"))
+        with _copying:
+            before, began = shots.on_disk(root), time.monotonic()
+            Distributor.instance().add_op(sim, GenericProtocolBufferOp(DistributorOps_pb2.Operation.MAKE_MEMORY_FROM_PHOTO, ask))
+            while time.monotonic() - began < _COPY_WAIT:
+                time.sleep(0.2)
+                new = shots.on_disk(root) - before
+                if len(new) == 1 and shots.finished(min(new)):
+                    data = shots.picture(min(new))
+                    _log(f"photo {_hex(tex)}: copy from the game, {os.path.getsize(min(new))} bytes, ready after {time.monotonic() - began:.1f}s, {len(data or b'')} to send")
+                    return data
+        _log(f"photo {_hex(tex)}: asked the game for a copy, {len(new)} files came")
+    except Exception as e:
+        _log(f"photo {_hex(tex)}: no copy: {type(e).__name__}: {e}")
+    return None
+
+
 def _kept_path(tex):
     d = _save_id.data_path("Photos")
     return os.path.join(d, _hex(tex) + ".jpg") if d else None
@@ -268,7 +317,7 @@ def image(tex):
         try:
             with open(p, "rb") as f:
                 data = f.read()
-            if _is_jpeg(data):
+            if _is_picture(data):
                 return data
         except Exception:
             pass
@@ -707,8 +756,47 @@ def install_hook():
         Photography.create_photo_from_photo_data = classmethod(_patched)
         Photography._llamafone_photos_hooked = True
         _log("install_hook: create_photo_from_photo_data patched")
+    _hook_camera()
     _hook_installed = True
     return True
+
+
+def _on_camera(sims, op):
+    """The camera is opening. op: what the game is about to tell it."""
+    who = (_load_number(), getattr(sims[0], "sim_id", None))
+    ours = _from_tile.get(who)
+    if ours is None:
+        return
+    if len(ours) > 2:              # that one was closed without a photo; this is another
+        _from_tile.pop(who, None)
+        return
+    _from_tile[who] = ours + ("open",)
+    if ours[1] is not None and time.monotonic() - ours[0] < _TILE_LASTS:
+        op.num_photos_per_session = 1       # Send Picture: one photo, for one sim
+        op.single_shot_mode = True
+        _log("camera: one photo")
+
+
+def _hook_camera():
+    try:
+        from crafting.take_photo import _BasePhotoMode
+    except Exception as e:
+        _log(f"camera hook: {type(e).__name__}: {e}")
+        return
+    if getattr(_BasePhotoMode, "_llamafone_camera_hooked", False):
+        return
+    original = _BasePhotoMode._populate_take_photo_op
+
+    def _patched(self, sims, interaction, take_photo_proto, *args, **kwargs):
+        result = original(self, sims, interaction, take_photo_proto, *args, **kwargs)
+        try:
+            _on_camera(sims, take_photo_proto)
+        except Exception as e:
+            _log(f"camera hook raised: {type(e).__name__}: {e}")
+        return result
+
+    _BasePhotoMode._populate_take_photo_op = _patched
+    _BasePhotoMode._llamafone_camera_hooked = True
 
 
 # ---------------------------------------------------------------------------
@@ -802,7 +890,7 @@ def _offer(si):
     """After photo mode closes: straight to the box that sends it."""
     with _lock:
         taken = _new.pop((_load_number(), si.sim_id), [])
-        opened, to = _from_tile.pop((_load_number(), si.sim_id), (float("-inf"), None))
+        opened, to = _from_tile.pop((_load_number(), si.sim_id), (float("-inf"), None))[:2]
         asked = time.monotonic() - opened < _TILE_LASTS
         to = to if asked else None
     if not taken or not (asked or config.get_photo_popup()) or not config.is_configured() \
@@ -832,12 +920,14 @@ def _open_camera(si, tuning_name, to=None):
         action = found[0] if found else None
         if action is None and sim is not None:
             action = phone_ui_injection._find_interaction_tuning(tuning_name)
+        who = (_load_number(), si.sim_id)
+        _from_tile[who] = (time.monotonic(), to)       # first: the camera may open at once
         result = sim.push_super_affordance(action, sim, InteractionContext(
             sim, InteractionContext.SOURCE_SCRIPT_WITH_USER_INTENT, Priority.High)) if action is not None else None
         _log(f"camera {tuning_name}: {'opened' if result else result}")
         if result:
-            _from_tile[(_load_number(), si.sim_id)] = (time.monotonic(), to)
             return
+        _from_tile.pop(who, None)
     except Exception as e:
         _log(f"camera {tuning_name}: {type(e).__name__}: {e}")
     notifications.show("Llamafone", f"{si.first_name} can't open the camera from here right now. Use the phone's own "
@@ -885,7 +975,7 @@ def _ready(si, tex, obj=None, to=None):
     def _work():
         from . import notifications
         try:
-            data = image(tex)
+            data = image(tex) or _make_copy(si, tex, obj)
             problem = vision_problem()
             if switched(began):
                 return
@@ -971,7 +1061,8 @@ def _go(si, tex, data, words, contact=None, audience=None):
         _deliver(si, tex, data, words, contact, audience)
         return
     import uuid
-    item = {"id": uuid.uuid4().hex, "tex": _hex(tex), "by": str(si.sim_id), "words": words, "audience": audience,
+    from . import milestones
+    item = {"ticks": milestones._now_sim_ticks(), "id": uuid.uuid4().hex, "tex": _hex(tex), "by": str(si.sim_id), "words": words, "audience": audience,
             "to": str(contact["sim_info"].sim_id) if contact else None}
     with _lock:
         notes = _load()
@@ -997,6 +1088,29 @@ def _deliver(si, tex, data, words, contact, audience):
     except Exception as e:
         _log(f"photo {_hex(tex)} didn't go out: {type(e).__name__}: {e}")
         notifications.show("Llamafone", _WENT_WRONG)
+
+
+def shown_in(si, texts):
+    """The newest photo among these messages (oldest first), as the object in
+    this sim's inventory, or None. A message carries the photo's description,
+    or, while it waits for a save, just the words that go with it."""
+    if not any("[photo" in t for t in texts):
+        return None
+    notes, objs = _load() or {}, dict(inventory(si))
+    for t in reversed(texts):
+        for h, rec in (notes.get("photos") or {}).items():
+            if rec.get("desc") and h in objs and t.startswith(with_caption(rec["desc"], None)):
+                return objs[h]
+        for w in notes.get("waiting") or ():
+            if w["tex"] in objs and w["by"] == str(si.sim_id) and t.startswith(with_caption(None, w.get("words")) + " (goes out"):
+                return objs[w["tex"]]
+    return None
+
+
+def waiting_texts(sender_id):
+    """[(to, words, ticks)] for this sim's photos that go out at the next save."""
+    return [(w["to"], w.get("words") or "", w.get("ticks")) for w in (_load() or {}).get("waiting") or ()
+            if w.get("to") and w.get("by") == str(sender_id)]
 
 
 def resume_waiting():

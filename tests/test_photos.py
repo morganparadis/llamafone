@@ -525,4 +525,85 @@ svc.get_photography_service = lambda: types.SimpleNamespace(get_loots_for_photo=
     _AUTO_FACTORY=types.SimpleNamespace(FACTORY_TYPE=type("RotateTargetPhotoLoot", (), {})), photographer=types.SimpleNamespace(sim_info=AKS))])
 snap(T3 + 2, CameraMode.SIM_PHOTO, [1]); chk("photo belongs to the sim the game gives it to", ph.get(T3 + 2)["by"] == "2")
 
+# --- Sending before any save: the game's own copy in Screenshots --------------
+import llamafone.shots as shots, random, time as _t
+def png(path, w, h, px, stamp, filt=None, bpp=3):
+    rows, prev = b"", bytes(w * bpp)
+    for y in range(h):
+        row = b"".join(bytes(px(x, y)) + b"\xff" * (bpp - 3) for x in range(w)); f = y % 5 if filt is None else filt; out = bytearray()
+        for i, v in enumerate(row):
+            a, b, c = row[i - bpp] if i >= bpp else 0, prev[i], prev[i - bpp] if i >= bpp else 0
+            pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+            out.append((v - (0, a, b, (a + b) >> 1, a if pa <= pb and pa <= pc else b if pb <= pc else c)[f]) & 255)
+        rows += bytes([f]) + bytes(out); prev = row
+    ck = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+    s = stamp.encode(); prop = b"\x01\0\0\0\x0a\0\0\0time_stamp" + struct.pack("<I", len(s)) + s
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + ck(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2 if bpp == 3 else 6, 0, 0, 0)) + ck(b"IDAT", zlib.compress(rows)) + ck(b"prOP", prop) + ck(b"IEND", b""))
+def pixels(b):
+    c = dict(shots._chunks(b)); w, h = struct.unpack(">II", c[b"IHDR"][:8]); r = zlib.decompress(c[b"IDAT"]); n = 1 + w * 3
+    return w, h, [[tuple(r[y * n + 1 + x * 3:y * n + 4 + x * 3]) for x in range(w)] for y in range(h)]
+random.seed(4); NOISE = [[tuple(random.randrange(256) for _ in "rgb") for _ in range(64)] for _ in range(30)]
+at = lambda x, y: NOISE[y][x]
+SHOTS = os.path.dirname(SAVES) + "/Captures d'\u00e9cran"          # the folder's name depends on the language
+for bpp in (3, 4):
+    png(SHOTS + "/a.png", 64, 30, at, "x", bpp=bpp); chk(f"every row type decodes ({bpp} bytes)", pixels(shots.picture(SHOTS + "/a.png")) == (64, 30, NOISE))
+png(SHOTS + "/a.png", 1440, 1080, lambda x, y: (x & 255, y & 255, 7), "x", 0); w, h, got = pixels(shots.picture(SHOTS + "/a.png"))
+chk("a big one is shrunk", (w, h) == (720, 540) and got[3][5] == (10, 6, 7), (w, h))
+open(SHOTS + "/a.png", "wb").write(b"nope"); chk("not a PNG: nothing", shots.picture(SHOTS + "/a.png") is None and not shots.finished(SHOTS + "/a.png"))
+
+svc.get_photography_service = lambda: None
+tp = types.ModuleType("crafting.take_photo")
+class _BasePhotoMode:
+    def _populate_take_photo_op(self, sims, interaction, take_photo_proto): take_photo_proto.num_photos_per_session = 5
+class _Selfie(_BasePhotoMode):
+    def _populate_take_photo_op(self, sims, interaction, take_photo_proto): super()._populate_take_photo_op(sims, interaction, take_photo_proto)
+tp._BasePhotoMode = _BasePhotoMode; sys.modules["crafting.take_photo"] = tp
+ph._hook_camera(); ph._hook_camera()
+def open_camera(si=FRAN):
+    op = types.SimpleNamespace(single_shot_mode=False); _Selfie()._populate_take_photo_op([types.SimpleNamespace(sim_id=si.sim_id)], None, op)
+    return op.num_photos_per_session, op.single_shot_mode
+KEY = (ph._load_number(), 1)
+ph._from_tile.clear(); chk("the phone's own camera: still five", open_camera() == (5, False))
+ph._from_tile[KEY] = (_t.monotonic(), None); chk("Photos tile: still five", open_camera() == (5, False))
+ph._from_tile[KEY] = (_t.monotonic(), APOLLO); chk("Send Picture: one", open_camera() == (1, True))
+chk("closed without a photo, then the phone's camera: five, and not for Apollo", open_camera() == (5, False) and KEY not in ph._from_tile)
+
+import importlib, threading
+ASKED = []
+class Ask:
+    def __init__(self): self.sim_ids = []
+pb = types.ModuleType("protocolbuffers"); pb.DistributorOps_pb2 = types.SimpleNamespace(MakeMemoryFromPhoto=Ask, Operation=types.SimpleNamespace(MAKE_MEMORY_FROM_PHOTO=77))
+dpk = types.ModuleType("distributor"); dpk.__path__ = []; ops = types.ModuleType("distributor.ops"); ops.GenericProtocolBufferOp = lambda kind, m: (kind, m)
+dsys = types.ModuleType("distributor.system"); GAME = [lambda: None]
+dsys.Distributor = types.SimpleNamespace(instance=lambda: types.SimpleNamespace(add_op=lambda sim, op: (ASKED.append((sim, op)), GAME[0]())))
+sys.modules.update({"protocolbuffers": pb, "distributor": dpk, "distributor.ops": ops, "distributor.system": dsys})
+class SimWithHouse:
+    sim_id, household_id, first_name = 1, 88, "Fran"
+    def get_sim_instance(self, **k): return "FRAN-SIM"
+photo = types.SimpleNamespace(canvas_component=types.SimpleNamespace(painting_state=types.SimpleNamespace(texture_id=0xAB00), painting_effect=3, time_stamp="now"))
+ph._COPY_WAIT = 0.7
+GAME[0] = lambda: png(SHOTS + "/new.png", 8, 6, lambda x, y: (5, 6, 7), "x"); got = ph._make_copy(SimWithHouse(), 0xAB00, photo)
+chk("not saved yet: the game draws it, no save needed", got and pixels(got)[2][0][0] == (5, 6, 7), got)
+sim, (kind, m) = ASKED[-1]; chk("...asked the way Make Memory asks", (sim, kind, m.household_id, m.sim_ids, m.texture_id, m.filter_style, m.time_stamp) == ("FRAN-SIM", 77, 88, [1], 0xAB00, 3, "now"), vars(m))
+GAME[0] = lambda: None; chk("nothing comes: it waits for a save, an old picture is never used", ph._make_copy(SimWithHouse(), 0xAB00, photo) is None)
+GAME[0] = lambda: open(SHOTS + "/half.png", "wb").write(open(SHOTS + "/new.png", "rb").read()[:60]); chk("half-written: not used", ph._make_copy(SimWithHouse(), 0xAB00, photo) is None)
+GAME[0] = lambda: [png(f"{SHOTS}/two{i}.png", 8, 6, lambda x, y: (i, i, i), "x") for i in (1, 2)]; chk("two at once: not sure, not used", ph._make_copy(SimWithHouse(), 0xAB00, photo) is None)
+PK = {"a": 1}; real = ph._make_copy; ph._make_copy = lambda *a: PK.update(got=a) or b"\x89PNGcopy"; ph.image = lambda t: None; ph.vision_problem = lambda: None; ph.switched = lambda b: False
+sent = []; ph._compose = lambda si, tex, data, obj, to=None, **k: sent.append(data); real_thread = threading.Thread
+ph._ready(FRAN, T1, photo, APOLLO); _t.sleep(0.3); chk("Send Picture uses it", sent == [b"\x89PNGcopy"], sent)
+PNG = shots.picture(SHOTS + "/new.png"); PB = base64.b64encode(PNG).decode()
+kinds = [str(api._attach_images([{"role": "user", "content": "hi", "images": [PNG]}], p)) for p in ("claude", "gemini", "openai")]
+chk("sent as what it is", all("image/png" in k and "jpeg" not in k and PB in k for k in kinds), kinds)
+ph.keep("ab00", PNG); chk("kept, and read back", ph._is_picture(open(ph._kept_path("ab00"), "rb").read()))
+import llamafone.messages as msgs
+ph._save(dict(ph._load(), waiting=[{"id": "q", "tex": "ab01", "by": "1", "words": "maddox says hi!", "audience": None, "to": "3"}]))
+msgs._sending.clear(); th = {}; msgs._add_sending(th, 1, "Fran")
+chk("a photo waiting for a save shows in Messages", list(th) == ["d:3"] and msgs.preview(th["d:3"]) == "Fran: [photo] maddox says hi! (goes out when you save)", th)
+ph.inventory = lambda si: [("ab00", "PHOTO-A"), ("ab01", "PHOTO-B")]; ph.set_desc("ab00", "a boy on a rug")
+say = ["hi", "[photo: a boy on a rug] look", "cute!"]
+chk("the conversation shows its photo", ph.shown_in(FRAN, say) == "PHOTO-A" and ph.shown_in(FRAN, ["hi"]) is None and ph.shown_in(FRAN, ["[photo: another] x"]) is None, ph._load()["photos"])
+chk("...the newest, also while it waits", ph.shown_in(FRAN, say + [t[2] for t in th["d:3"]["messages"]]) == "PHOTO-B")
+ph._save(dict(ph._load(), waiting=[]))
+
 print("RESULT: ALL PASS" if not fails else f"RESULT: {len(fails)} FAIL: {fails}")

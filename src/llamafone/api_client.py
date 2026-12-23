@@ -351,6 +351,10 @@ def _claude_effort(model):
     return effort
 
 
+def _image_type(b64):
+    return "image/png" if b64.startswith("iVBOR") else "image/jpeg"
+
+
 def _attach_images(messages, provider):
     """Messages may carry "images": [JPEG bytes]. Put them where this
     provider expects them. Without images, the same list comes back."""
@@ -365,15 +369,15 @@ def _attach_images(messages, provider):
         if not pics:
             pass
         elif provider == "claude":
-            m["content"] = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": p}}
+            m["content"] = [{"type": "image", "source": {"type": "base64", "media_type": _image_type(p), "data": p}}
                             for p in pics] + [{"type": "text", "text": text}]
         elif provider == "ollama":
             m["images"] = pics
         elif provider == "gemini":
-            m["parts"] = [{"inline_data": {"mime_type": "image/jpeg", "data": p}} for p in pics] + [{"text": text}]
+            m["parts"] = [{"inline_data": {"mime_type": _image_type(p), "data": p}} for p in pics] + [{"text": text}]
         else:   # OpenAI, OpenRouter, and LM Studio share one format
             m["content"] = [{"type": "text", "text": text}] + [
-                {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + p}} for p in pics]
+                {"type": "image_url", "image_url": {"url": "data:" + _image_type(p) + ";base64," + p}} for p in pics]
         out.append(m)
     return out
 

@@ -437,13 +437,10 @@ def data_dir():
     when no save is loaded -- callers MUST handle None and silently
     skip writes in that case (no fallback location).
 
-    One-time migration for v3.1.2/3 -> v3.1.4: earlier versions formatted
-    the slot id as DECIMAL (e.g. `Slot_00004373` for what should be
-    `Slot_00001115`), and v3.1.3 also appended the player-facing save
-    name (e.g. `Slot_00004373__My Saved Game 32 [Recovered]`). When
-    data_dir runs and the new hex-format folder doesn't exist yet, we
-    look for any of those legacy variants for THIS save's slot id and
-    rename it. Preserves history across the upgrade."""
+    One-time migration from v3.1.3, which named the folder with the
+    DECIMAL slot id and the save's name (e.g. `Slot_00004373__My Saved
+    Game 32 [Recovered]` for what is now `Slot_00001115`). When the new
+    folder doesn't exist yet, that one is renamed."""
     save_id = get_current_save_id()
     if not save_id:
         return None
@@ -473,27 +470,23 @@ def data_dir():
 
 
 def _find_legacy_folder(base_root, slot_id_decimal):
-    """Find the v3.1.2/3 folder for this save -- it was named with the
-    DECIMAL slot id (`Slot_00004373` for slot_id=4373), optionally with
-    a `__<sanitized-slot-name>` suffix added by v3.1.3. Returns the
-    path of the first match, or None.
+    """Find the v3.1.3 folder for this save: the DECIMAL slot id plus the
+    save's name (`Slot_00004373__My Save`). Returns its path, or None.
 
-    The legacy decimal-formatted name CANNOT collide with the new
-    hex-formatted name for any save because both formats are 8 digits
-    and 0-9 only -- a decimal "00004373" is unambiguously NOT a hex
-    representation of itself (which would need `4373` hex == 17267
-    decimal). So matching by decimal prefix is safe."""
-    if not os.path.isdir(base_root):
-        return None
-    legacy_prefix = f"Slot_{slot_id_decimal:08d}"
+    Never a folder with the bare number. v3.1.2 named them that way, but
+    `Slot_00000016` is also today's name for slot 22 (hex 16), so opening
+    slot 16 used to take slot 22's notes, bios, and messages. Another
+    save's folder is worse than an empty one."""
+    prefix = f"Slot_{slot_id_decimal:08d}"
     try:
         for entry in os.listdir(base_root):
             full = os.path.join(base_root, entry)
             if not os.path.isdir(full):
                 continue
-            # Exact match (v3.1.2 naming) or decimal-prefix__name (v3.1.3)
-            if entry == legacy_prefix or entry.startswith(legacy_prefix + "__"):
+            if entry.startswith(prefix + "__"):
                 return full
+            if entry == prefix and int(entry[5:], 16) != slot_id_decimal:
+                _log(f"left {entry!r} alone: it belongs to slot {int(entry[5:], 16)}, not {slot_id_decimal}")
     except Exception:
         pass
     return None

@@ -1247,12 +1247,32 @@ def _extract_sim_info(anchor):
     return si if si is not None else anchor
 
 
+def _off_for_this_save():
+    """True, with a message, while Llamafone can't tell which save this is
+    (a new game before its first save). Text typed then has nowhere to go,
+    so the screens that take it say so instead of opening."""
+    from . import notifications, save_id
+    if save_id.get_current_save_id() is not None:
+        return False
+    notifications.show("Llamafone", save_id.off_notice())
+    return True
+
+
+def _say_not_saved(what, text):
+    """The text couldn't be written. Show it, so it can be copied."""
+    from . import notifications
+    _log(f"{what} not saved ({len(text or '')} chars)")
+    notifications.show("Llamafone", f"Your {what} couldn't be saved. Copy the text and try again:\n\n{text}")
+
+
 def _show_bio_edit_dialog(anchor_sim, sim_id):
     """Text-input dialog for editing the player's Llamadate bio for
     the current sim. Reuses the multi-line height trick from
     _show_message_input so the player has room to write a paragraph.
     On submit or cancel, re-opens the dating settings picker so the
     player stays in the flow."""
+    if _off_for_this_save():
+        return False
     try:
         from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
@@ -1387,7 +1407,8 @@ def _show_save_notes_dialog(anchor_sim):
             try:
                 if response_dialog.accepted:
                     new_notes = (response_dialog.text_input_responses or {}).get(_FIELD, "")
-                    save_notes.set_notes(new_notes)
+                    if not save_notes.set_notes(new_notes):
+                        _say_not_saved("save notes", new_notes)
             except Exception:
                 _log_exc("save-notes on_response failed")
             _show_settings_picker(anchor_sim)
@@ -1595,7 +1616,8 @@ def _show_sim_bio_edit_dialog(anchor_sim, sim_id, sim_name):
             try:
                 if response_dialog.accepted:
                     new_bio = (response_dialog.text_input_responses or {}).get(_FIELD, "")
-                    sim_bios.set_bio(sim_id, new_bio)
+                    if not sim_bios.set_bio(sim_id, new_bio):
+                        _say_not_saved("sim bio", new_bio)
             except Exception:
                 _log_exc("sim-bio on_response failed")
             _show_sim_bios_picker(anchor_sim)
@@ -2222,6 +2244,8 @@ def _on_setting_picked(anchor_sim, setting):
         # avoid a big generic dispatch table so each action stays wired
         # explicitly and dead entries can't linger silently.
         key = setting.get("key")
+        if key in ("manage_contacts", "save_notes", "sim_bios") and _off_for_this_save():
+            return
         if key == "manage_contacts":
             _show_contact_manager_picker(anchor_sim)
             return

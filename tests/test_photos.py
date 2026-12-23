@@ -311,7 +311,7 @@ import threading
 class Now:
     def __init__(self, target, **k): self.t = target
     def start(self): self.t()
-ph.threading = types.SimpleNamespace(Thread=Now, RLock=threading.RLock)
+ph.threading = types.SimpleNamespace(Thread=Now, RLock=threading.RLock, Event=threading.Event)
 BOX = []
 real_input = social._text_input
 def box(a, title, ok, icon, on_submit, text="", initial="", on_cancel=None, allow_empty=False, cancel="Cancel", extra=()):
@@ -590,7 +590,7 @@ GAME[0] = lambda: None; chk("nothing comes: it waits for a save, an old picture 
 GAME[0] = lambda: open(SHOTS + "/half.png", "wb").write(open(SHOTS + "/new.png", "rb").read()[:60]); chk("half-written: not used", ph._make_copy(SimWithHouse(), 0xAB00, photo) is None)
 GAME[0] = lambda: [png(f"{SHOTS}/two{i}.png", 8, 6, lambda x, y: (i, i, i), "x") for i in (1, 2)]; chk("two at once: not sure, not used", ph._make_copy(SimWithHouse(), 0xAB00, photo) is None)
 PK = {"a": 1}; real = ph._make_copy; ph._make_copy = lambda *a: PK.update(got=a) or b"\x89PNGcopy"; ph.image = lambda t: None; ph.vision_problem = lambda: None; ph.switched = lambda b: False
-sent = []; ph._compose = lambda si, tex, data, obj, to=None, **k: sent.append(data); real_thread = threading.Thread
+sent = []; ph._compose = lambda si, tex, data, obj, to=None, **k: sent.append(data.wait())
 ph._ready(FRAN, T1, photo, APOLLO); _t.sleep(0.3); chk("Send Picture uses it", sent == [b"\x89PNGcopy"], sent)
 PNG = shots.picture(SHOTS + "/new.png"); PB = base64.b64encode(PNG).decode()
 kinds = [str(api._attach_images([{"role": "user", "content": "hi", "images": [PNG]}], p)) for p in ("claude", "gemini", "openai")]
@@ -600,10 +600,17 @@ import llamafone.messages as msgs
 ph._save(dict(ph._load(), waiting=[{"id": "q", "tex": "ab01", "by": "1", "words": "maddox says hi!", "audience": None, "to": "3"}]))
 msgs._sending.clear(); th = {}; msgs._add_sending(th, 1, "Fran")
 chk("a photo waiting for a save shows in Messages", list(th) == ["d:3"] and msgs.preview(th["d:3"]) == "Fran: [photo] maddox says hi! (goes out when you save)", th)
-ph.inventory = lambda si: [("ab00", "PHOTO-A"), ("ab01", "PHOTO-B")]; ph.set_desc("ab00", "a boy on a rug")
-say = ["hi", "[photo: a boy on a rug] look", "cute!"]
-chk("the conversation shows its photo", ph.shown_in(FRAN, say) == "PHOTO-A" and ph.shown_in(FRAN, ["hi"]) is None and ph.shown_in(FRAN, ["[photo: another] x"]) is None, ph._load()["photos"])
-chk("...the newest, also while it waits", ph.shown_in(FRAN, say + [t[2] for t in th["d:3"]["messages"]]) == "PHOTO-B")
+ph.set_desc("8ab00", "a boy on a rug"); d = ph._load(); d["photos"]["8800000000000d3"] = {"desc": "a girl", "key": [5, 6]}; ph._save(d)
+chk("each photo's own picture, by the address the game's screens use", ph.tag(FRAN, "[photo: a boy on a rug] look") == f'<img src="img://photo/{0x8ab00}_g{0x800000}_t{0xE88DB35F}" width="108" height="144">', ph.tag(FRAN, "[photo: a boy on a rug] look"))
+chk("...with the key the game gave", "_g6_t5" in ph.tag(FRAN, "[photo: a girl]") and ph.tag(FRAN, "[photo: another]") == "" and ph.tag(FRAN, "hi") == "")
+chk("landscape, as the real ids have it", 'width="160"' in ph.tag(FRAN, th["d:3"]["messages"][-1][2]) or ph.find(FRAN, th["d:3"]["messages"][-1][2]) == "ab01")
+now = msgs.sending(1, 3, "Apollo", "[photo] here's this cutie too", tex="88e612f37d8506d3")
+chk("a photo not answered yet has its picture too", 'width="160"' in ph.tag(FRAN, "[photo] here's this cutie too")); msgs.sent(now)
+chk("in the page, by its message", msgs.render([(None, "Fran", "[photo: a boy on a rug] look")], "Fran", names=False, picture=lambda x: ph.tag(FRAN, x)).endswith('height="144"><br>look</p>'))
+slow = threading.Event(); ph.threading = threading; ph.image = lambda t: slow.wait(5) and PNG; ph.switched = lambda b: False; went = []
+ph._deliver = lambda *a: went.append(a[2:4]); ph._from_tile[KEY] = (_t.monotonic(), APOLLO)
+f = ph._Fetch(FRAN, "ab07", None); ph._go(FRAN, "ab07", f, "quick", contact={"name": "Apollo", "sim_info": APOLLO}); early = list(went); slow.set(); _t.sleep(0.4)
+chk("Send before the picture is there: goes by itself when it is", early == [] and went == [(PNG, "quick")], (early, went))
 ph._save(dict(ph._load(), waiting=[]))
 
 print("RESULT: ALL PASS" if not fails else f"RESULT: {len(fails)} FAIL: {fails}")

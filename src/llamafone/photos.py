@@ -42,6 +42,7 @@ from . import save_id as _save_id
 _FILENAME = "Photos.json"
 _IMG_TYPE, _IMG_GROUP = 0xE88DB35F, 0x00800000
 _PROMPT_DELAY = 1.5        # the game hands photos over one by one
+_ONE_DELAY = 0.2
 _LIST_MAX = 30
 _MAX_DESC = 220
 
@@ -722,13 +723,16 @@ def _on_photo(args):
             _set_aside(data, _hex(tex))
             data["photos"][_hex(tex)] = {"by": str(si.sim_id), "subjects": subjects, "selfie": selfie,
                                          "ticks": milestones._now_sim_ticks(), "desc": None}
+            if getattr(key, "type", None) and getattr(key, "group", None) is not None:
+                data["photos"][_hex(tex)]["key"] = [int(key.type), int(key.group)]
             _save(data)
         first = not _new.get((load, si.sim_id))
         _new.setdefault((load, si.sim_id), []).append(_hex(tex))
-    _log(f"photo {_hex(tex)} by {_name(si)}: {[s['name'] for s in subjects.values()]}")
+    _log(f"photo {_hex(tex)} key {key} by {_name(si)}: {[s['name'] for s in subjects.values()]}")
     if first:
         from . import social
-        social._timer(_PROMPT_DELAY, lambda: _offer(si))
+        only = len(_from_tile.get((load, si.sim_id)) or ()) > 3        # Send Picture: no more are coming
+        social._timer(_ONE_DELAY if only else _PROMPT_DELAY, lambda: _offer(si))
 
 
 def install_hook():
@@ -774,6 +778,7 @@ def _on_camera(sims, op):
     if ours[1] is not None and time.monotonic() - ours[0] < _TILE_LASTS:
         op.num_photos_per_session = 1       # Send Picture: one photo, for one sim
         op.single_shot_mode = True
+        _from_tile[who] += ("one",)
         _log("camera: one photo")
 
 
@@ -922,6 +927,7 @@ def _open_camera(si, tuning_name, to=None):
             action = phone_ui_injection._find_interaction_tuning(tuning_name)
         who = (_load_number(), si.sim_id)
         _from_tile[who] = (time.monotonic(), to)       # first: the camera may open at once
+        threading.Thread(target=vision_problem, daemon=True, name="Llamafone-Vision").start()    # so it's known by then
         result = sim.push_super_affordance(action, sim, InteractionContext(
             sim, InteractionContext.SOURCE_SCRIPT_WITH_USER_INTENT, Priority.High)) if action is not None else None
         _log(f"camera {tuning_name}: {'opened' if result else result}")
@@ -967,15 +973,47 @@ def _choose_photo(si, photos, title, text, cancel, camera=False, to=None):
     social._picker(si, title, text, rows, _picked, ok="Choose", cancel=cancel)
 
 
+class _Fetch:
+    """Getting the picture while the player writes: that takes the game a few
+    seconds, and the box shouldn't wait for it."""
+
+    def __init__(self, si, tex, obj):
+        self.data, self.began, self._done = None, session(), threading.Event()
+        threading.Thread(target=lambda: self._work(si, tex, obj), daemon=True, name="Llamafone-Picture").start()
+
+    def _work(self, si, tex, obj):
+        try:
+            # Just taken: it can't be in a save, so don't search one first.
+            new = _not_saved_since(tex) and not os.path.exists(_kept_path(tex) or "")
+            self.data = (new and _make_copy(si, tex, obj)) or image(tex) or (None if new else _make_copy(si, tex, obj))
+        except Exception as e:
+            _log(f"photo {_hex(tex)}: fetching failed: {type(e).__name__}: {e}")
+        finally:
+            self._done.set()
+
+    def ready(self):
+        return self._done.is_set()
+
+    def wait(self):
+        self._done.wait(30)
+        return self.data
+
+
+def _not_saved_since(tex):
+    """True for a photo taken this session when no save was written since."""
+    taken, saves = _taken_at.get((_load_number(), _hex(tex))), _saves_stamp()
+    return taken is not None and saves is not None and all(t < taken for _n, t, _s in saves)
+
+
 def _ready(si, tex, obj=None, to=None):
-    """Read the picture and check that the model can see it, off the game's
-    thread, before the player writes anything. Then the box."""
+    """Start getting the picture, check that the model can see it, off the
+    game's thread, and open the box."""
     began = session()
+    data = _Fetch(si, tex, obj)
 
     def _work():
         from . import notifications
         try:
-            data = image(tex) or _make_copy(si, tex, obj)
             problem = vision_problem()
             if switched(began):
                 return
@@ -991,7 +1029,8 @@ def _ready(si, tex, obj=None, to=None):
 
 def _compose(si, tex, data, obj=None, typed="", to=None):
     """One box: something to say with the photo (or nothing), and where it
-    goes; just Send when it's already known who it's for (`to`). data is None when the game hasn't written the picture down yet."""
+    goes; just Send when it's already known who it's for (`to`). `data`: the
+    _Fetch that's getting the picture."""
     from . import social
     title, detail = _label(tex, obj)
     if to is not None:
@@ -1054,6 +1093,20 @@ def _go(si, tex, data, words, contact=None, audience=None):
     waits is kept with the save, since that save may be the one the game
     makes on the way out."""
     from . import notifications
+    if isinstance(data, _Fetch):
+        fetch = data
+
+        def _then():
+            got = fetch.wait()
+            if switched(fetch.began):
+                _log(f"photo {_hex(tex)}: another save was loaded, not sent")
+                return
+            _go(si, tex, got, words, contact, audience)
+        if fetch.ready():
+            _then()
+        else:
+            threading.Thread(target=_then, daemon=True, name="Llamafone-PhotoSend").start()
+        return
     stamp = _saves_stamp()
     if data is None:
         data = image(tex)
@@ -1090,21 +1143,37 @@ def _deliver(si, tex, data, words, contact, audience):
         notifications.show("Llamafone", _WENT_WRONG)
 
 
-def shown_in(si, texts):
-    """The newest photo among these messages (oldest first), as the object in
-    this sim's inventory, or None. A message carries the photo's description,
-    or, while it waits for a save, just the words that go with it."""
-    if not any("[photo" in t for t in texts):
+def find(si, text):
+    """The id of the photo this message of si's carries, or None. A message
+    has the photo's description, or, until it's answered or while it waits
+    for a save, just the words that go with it."""
+    if not (text or "").startswith("[photo"):
         return None
-    notes, objs = _load() or {}, dict(inventory(si))
-    for t in reversed(texts):
-        for h, rec in (notes.get("photos") or {}).items():
-            if rec.get("desc") and h in objs and t.startswith(with_caption(rec["desc"], None)):
-                return objs[h]
-        for w in notes.get("waiting") or ():
-            if w["tex"] in objs and w["by"] == str(si.sim_id) and t.startswith(with_caption(None, w.get("words")) + " (goes out"):
-                return objs[w["tex"]]
+    from . import messages
+    for i in reversed(messages._sending):
+        if i.get("tex") and i["anchor"] == str(si.sim_id) and i["text"].strip() == text.strip():
+            return i["tex"]
+    notes = _load() or {}
+    for h, rec in (notes.get("photos") or {}).items():
+        if rec.get("desc") and "~" not in h and text.startswith(with_caption(rec["desc"], None)):
+            return h
+    for w in notes.get("waiting") or ():
+        if w["by"] == str(si.sim_id) and text.startswith(with_caption(None, w.get("words")) + " (goes out"):
+            return w["tex"]
     return None
+
+
+def tag(si, text):
+    """Markup that draws the message's photo, or "". The address is the one
+    the game's own screens build (ImageUtils.LoadPhotoImage in UI.package):
+    img://photo/<id>_g<group>_t<type>."""
+    h = find(si, text)
+    if not h or "~" in h:
+        return ""
+    kind, group = (get(h) or {}).get("key") or (_IMG_TYPE, _IMG_GROUP)
+    wide = int(h, 16) >> 59 & 1          # in every id the game has made: set for landscape
+    w, tall = (160, 120) if wide else (108, 144)
+    return f'<img src="img://photo/{int(h, 16)}_g{group}_t{kind}" width="{w}" height="{tall}">'
 
 
 def waiting_texts(sender_id):

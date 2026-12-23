@@ -4862,7 +4862,8 @@ def send_text(contact, player_message, callback=None, output=None,
 
     from . import messages
     on_its_way = messages.sending(main_sim_id, contact_id, other_name,
-                                  photos.with_caption(None, player_message) if photo else player_message)
+                                  photos.with_caption(None, player_message) if photo else player_message,
+                                  tex=photo["tex"] if photo else None)
 
     def _on_send_text_result(text, error):
         if error or not text:

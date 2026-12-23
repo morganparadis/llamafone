@@ -2841,7 +2841,7 @@ def _show_thread(anchor_sim, thread, page=0, back=None):
     next time this conversation opens; the X just closes, and the game never
     says what was in the box then. When they can't be texted, there's no box,
     and a line says why."""
-    from . import messages, thread_send
+    from . import messages, photos, thread_send
     try:
         from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog import UiDialogOkCancel, UiDialogResponse
@@ -2858,7 +2858,8 @@ def _show_thread(anchor_sim, thread, page=0, back=None):
         page = max(0, min(page, len(pages) - 1))
         has_earlier = page + 1 < len(pages)
         text = messages.render(pages[page], getattr(anchor_sim, "first_name", "") or "",
-                               names=thread.get("kind") != "direct")
+                               names=thread.get("kind") != "direct",
+                               picture=lambda t: photos.tag(anchor_sim, t))
         if not pages[page]:
             text = f"No texts with {thread['title'].split(' ')[0]} yet."
         if to["note"] and page == 0:
@@ -2955,9 +2956,7 @@ def _show_thread(anchor_sim, thread, page=0, back=None):
         dialog.add_listener(_on_response)
         # Groups too: without a picture, the game's box puts every line on the
         # left, and nobody can tell who's talking.
-        from . import photos
-        # A page with a photo shows it where the other sim's face would be.
-        icon = photos.shown_in(anchor_sim, [m[2] for m in pages[page]]) or (to["sims"][0][0] if can_text else None)
+        icon = to["sims"][0][0] if can_text else None
         if icon is not None:
             from distributor.shared_messages import IconInfoData
             dialog.show_dialog(icon_override=IconInfoData(obj_instance=icon))

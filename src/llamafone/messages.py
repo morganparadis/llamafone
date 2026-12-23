@@ -103,12 +103,12 @@ def _anchor_names(anchor_sim):
 _sending = []
 
 
-def sending(anchor_id, other_id, other_name, text):
+def sending(anchor_id, other_id, other_name, text, tex=None):
     """The player just sent this. Pass the result to sent() when the reply
     is in the journal, or the text failed."""
     from . import milestones, save_id
     item = {"save": save_id.get_current_save_id(), "anchor": str(anchor_id), "other": str(other_id), "name": other_name,
-            "text": text, "ticks": milestones._now_sim_ticks()}
+            "text": text, "tex": tex, "ticks": milestones._now_sim_ticks()}
     if text and other_id:
         _sending.append(item)
     return item
@@ -255,7 +255,7 @@ def pages(thread, max_messages=PAGE_MESSAGES, max_chars=PAGE_CHARS):
     msgs = thread["messages"]
     out, cur, size = [], [], 0
     for m in reversed(msgs):
-        n = len(m[2]) + len(m[1]) + 2
+        n = len(m[2]) + len(m[1]) + 2 + (250 if m[2].startswith("[photo") else 0)     # a picture is about that tall
         if cur and (len(cur) >= max_messages or size + n > max_chars):
             out.append(list(reversed(cur)))
             cur, size = [], 0
@@ -277,14 +277,15 @@ def _esc(text):
     return (text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def render(page_msgs, me, names=True):
+def render(page_msgs, me, names=True, picture=None):
     """One page as a phone-style chat, in the markup the game's dialog
     renders (checked in game: bold, font size, <p align>, <br> work;
     font color and <div> don't). `me` is the player's sim's first name:
     their messages are right-aligned, everyone else's left. A small
     centered time line starts each new day. In a group (`names`), the name
     goes on top of someone else's message when the speaker changes; with one
-    person, the window's title and the side already say who it is:
+    person, the window's title and the side already say who it is.
+    picture(text): markup for the photo in a message, or "":
 
         <p align="center"><font size="11">Yesterday</font></p>
         <p align="left"><b>Luca</b><br>you up?</p>
@@ -298,7 +299,7 @@ def render(page_msgs, me, names=True):
             last_when, last_speaker = when, None
         side = "right" if speaker == me else "left"
         body = "<br>".join(_esc(l) for l in _hide_desc(text).splitlines())
-        body = re.sub(r"^\[photo\] ?(.*)", lambda m: "<b>Photo</b>" + ("<br>" + m.group(1) if m.group(1) else ""), body, flags=re.S)
+        body = re.sub(r"^\[photo\] ?(.*)", lambda m: (picture and picture(text) or "<b>Photo</b>") + ("<br>" + m.group(1) if m.group(1) else ""), body, flags=re.S)
         if speaker != last_speaker:
             # New speaker: a blank line, then their name (none right
             # under a day line, which already sets this block apart).

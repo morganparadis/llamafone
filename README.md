@@ -20,7 +20,7 @@ A phone-first AI mod for The Sims 4. Random sims call and text you in character 
 
 **v3.6 highlights:** save-level world notes (challenge rulesets, custom flavor), per-sim character bios (backstory / private context injected into every prompt), service-NPC roles (butlers / maids / babysitters / nannies / gardeners / repair techs write in their proper register), messages that actually move friendship and romance, in-game time-of-day in every prompt, Llamadate origin persists across sessions, plus OpenRouter as a fifth AI provider. Plus everything from v3.5 — Llamadate dating layer with Hinge-style profiles and reply-gated matches, standalone phone app, breakup context — and v3.4 — group texts, per-relationship contact preferences ("asked for space" auto-detected), weather + holiday awareness, past-event memory. Story updates, random events, and 3-act storylines are in the box too, for when you want them.
 
-**Site:** [morganparadis.github.io/llamafone](https://morganparadis.github.io/llamafone/)
+**Site:** [llamafone.com](https://llamafone.com/)
 
 ---
 
@@ -520,5 +520,5 @@ tools/
   package_builder.py            DBPF v2.1 packer (no S4S dependency)
   python37/                     embedded Python 3.7 for compiling .pyc
 
-docs/                           GitHub Pages site (morganparadis.github.io/llamafone)
+docs/                           GitHub Pages site (llamafone.com)
 ```

@@ -37,4 +37,4 @@ Sims bring up your Llamagram posts far less often, and stop talking about being 
 
 **Install:** download `Llamafone_v4.0.0.zip` and put `Llamafone.ts4script` and `Llamafone.package` in your Mods folder, replacing the old ones. Your `llamafone.cfg` and API key stay as they are.
 
-FOR HELP WITH COMMON ERRORS: https://morganparadis.github.io/llamafone/#errors
+FOR HELP WITH COMMON ERRORS: https://llamafone.com/#errors

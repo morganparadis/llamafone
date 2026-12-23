@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://morganparadis.github.io/llamafone/sitemap.xml
+Sitemap: https://llamafone.com/sitemap.xml

@@ -517,7 +517,7 @@ def _call_openrouter(api_key, model, max_tokens, system, messages):
     headers = {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {api_key}",
-        "HTTP-Referer": "https://morganparadis.github.io/llamafone/",
+        "HTTP-Referer": "https://llamafone.com/",
         "X-Title": "Llamafone (Sims 4)",
     }
     stdout, err, _rc = _curl("https://openrouter.ai/api/v1/chat/completions", headers, json.dumps(body))

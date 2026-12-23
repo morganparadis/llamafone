@@ -4056,7 +4056,7 @@ def _describe_relationship(contact, recipient=None, private=True, unprompted=Fal
     # The moments these two will never forget (weddings, births, trips...).
     if private and si is not None and recipient is not None:
         try:
-            mem_block = core_memories.format_for_prompt(si, recipient)
+            mem_block = core_memories.format_for_prompt(si, recipient, unprompted=unprompted)
             if mem_block:
                 parts.append(mem_block)
         except Exception:

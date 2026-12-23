@@ -35,6 +35,7 @@ event from being added back. All timing is the game clock.
 import datetime
 import json
 import os
+import random
 import re
 import threading
 import time
@@ -47,6 +48,10 @@ _FILENAME = "CoreMemories.json"
 _TICKS_PER_DAY = 1500 * 60 * 24
 _BIG = ("wedding", "birth", "death", "marriage_ended", "trip")   # in every prompt, however many there are
 _PROMPT_MAX = 8            # of the others, per pair in a prompt, pinned first
+_LOOK_BACK_CHANCE = 0.1    # a text or call a sim starts may bring up an old memory this often...
+_LOOK_BACK_AFTER = 7.0     # ...once the memory is this many in-game days old
+_LOOK_BACK_EVERY = 14.0    # ...and this long since the last time, per pair
+_LOOK_BACK_KINDS = ("wedding", "birth", "trip", "moment")
 _MAX_CHARS = 240
 _SAME_EVENT_DAYS = 3.0     # same people + same kind this close = one event
 _POPUP_DAYS = 1.0          # older events are added quietly
@@ -725,17 +730,43 @@ def _undone(m):
     return si is not None and not _is_dead(si)
 
 
-def format_for_prompt(contact_si, recipient_si):
+def _look_back(mems, now, contact_id, recipient_id):
+    """Now and then, one old memory the contact may reminisce about, or None.
+    Noted in the file, so it stays rare across restarts."""
+    if now is None or random.random() >= _LOOK_BACK_CHANCE:
+        return None
+    pair = f"{contact_id}:{recipient_id}"
+    # Later than now: from before the player went back to an older save.
+    last = {m["id"]: t for m in mems for t in [(m.get("raised") or {}).get(pair)] if t is not None and t <= now}
+    if last and now - max(last.values()) < _LOOK_BACK_EVERY * _TICKS_PER_DAY:
+        return None
+    ended = any(m.get("kind") == "marriage_ended" for m in mems)
+    old = [m for m in mems if m.get("kind") in _LOOK_BACK_KINDS and m.get("ticks") is not None
+           and now - m["ticks"] >= _LOOK_BACK_AFTER * _TICKS_PER_DAY and not (ended and m["kind"] == "wedding")]
+    if not old:
+        return None
+    first = min(last.get(m["id"], -1) for m in old)          # ones that never came up go first
+    m = random.choice([m for m in old if last.get(m["id"], -1) == first])
+    return m if _change(m["id"], raised=dict(m.get("raised") or {}, **{pair: now})) else None
+
+
+def format_for_prompt(contact_si, recipient_si, unprompted=False):
     """The core memories a contact shares with the household sim, for every
     call / text / reply between them. Weddings, births, deaths, and trips are
     always there; of the rest, pinned first when there are more than fit.
-    Listed oldest to newest."""
+    Listed oldest to newest.
+    unprompted: the contact is the one starting this text or call. A sim who's
+    handed a nice memory talks about it, so everyday moments stay out, except
+    when it's time to look back on one."""
     if not enabled() or contact_si is None or recipient_si is None:
         return ""
     sync()
     now = _now_ticks()
     mems = [m for m in for_pair(contact_si.sim_id, recipient_si.sim_id)
             if (m.get("ticks") is None or now is None or m["ticks"] <= now) and not _undone(m)]
+    back = _look_back(mems, now, contact_si.sim_id, recipient_si.sim_id) if unprompted else None
+    if unprompted:
+        mems = [m for m in mems if m.get("kind") != "moment" or m.get("pinned") or m is back]
     if not mems:
         return ""
     picked = [m for m in mems if m.get("kind") in _BIG]
@@ -746,8 +777,12 @@ def format_for_prompt(contact_si, recipient_si):
     for m in picked:
         when = _when(m, now)
         lines.append(f"  - {m['text']}" + (f" ({when})" if when else ""))
-    lines.append(f"  [Background for how {cn} feels. Bring one up only when the conversation touches it; "
-                 "don't recite them. If the current relationship status disagrees, the current status is right.]")
+    if back is not None:
+        lines.append(f"  [Something made {cn} think back to this one: \"{back['text']}\" {cn} can look back on it fondly in a few "
+                     "words, as something from a while ago, or not at all. Only what's written here is known about it: no made-up details.]")
+    lines.append(f"  [{'The rest are b' if back is not None else 'B'}ackground for how {cn} feels, not a topic: {cn} doesn't bring them up "
+                 + ("in this message. " if unprompted else f"unless {rn} does. ")
+                 + "If the current relationship status disagrees, the current status is right.]")
     return "\n".join(lines)
 
 
@@ -795,8 +830,8 @@ def open_list(anchor_si, contact_si, on_back=None):
         else:
             _open_one(anchor_si, contact_si, mems[i - 1], on_back)
 
-    text = (f"{a} and {b} never forget these. Weddings, births, deaths, and trips are in every call and text between "
-            f"them, plus up to {_PROMPT_MAX} others, pinned ones first.")
+    text = (f"{a} and {b} never forget these. They shape how the two talk, but sims only bring one up now and then. "
+            f"The AI sees weddings, births, deaths, and trips, plus up to {_PROMPT_MAX} others, pinned ones first.")
     if not enabled():
         text = "Core memories are turned off in Settings > Texts & replies, so the AI doesn't see these."
     if not social._picker(anchor_si, "Core memories", text, rows, _pick, ok="Open", cancel="Back", on_cancel=back):

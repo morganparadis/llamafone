@@ -191,4 +191,25 @@ R.add_relationship_bit(1, 3, bit("sentimentBit_Actor_CloseTo_Target_ST_generic")
 p = cm.format_for_prompt(WALT, FRAN)
 chk("it reaches the prompt", "saved Francesca Hansen's life" in p and "comforted each other" in p, p)
 
+
+# --- rarely a topic ---
+fresh(); play(FISH, WALT, FRAN); ask = lambda **k: cm.format_for_prompt(WALT, FRAN, **k)
+class Dice:
+    roll = 0.0
+    random = lambda self: self.roll
+    choice = lambda self, x: x[0]
+cm.random = Dice()
+chk("fresh: not in a text they start", ask(unprompted=True) == "", ask(unprompted=True))
+chk("...known in an answer, left alone", "fishing" in ask() and "doesn't bring them up unless Francesca does" in ask(), ask())
+NOW[0] += 8 * DAY; Dice.roll = 0.5; chk("a week on, most texts: not there", ask(unprompted=True) == "")
+Dice.roll = 0.05; p = ask(unprompted=True); chk("...a rare one looks back", "think back" in p and "fishing" in p, p)
+chk("...then not again for a while", ask(unprompted=True) == ""); NOW[0] += 13 * DAY; chk("...two weeks", ask(unprompted=True) == "")
+NOW[0] += 2 * DAY; chk("...then maybe", "think back" in ask(unprompted=True))
+NOW[0] -= 5 * DAY; chk("went back to an older save: a time that hasn't come yet doesn't count", "think back" in ask(unprompted=True))
+cm.set_pinned(mems()[0]["id"], True); chk("pinned by the player: always in mind", "fishing" in ask(unprompted=True) and "in this message" in ask(unprompted=True))
+import random as _r; cm.random = _r; _r.seed(5); fresh(); play(FISH, WALT, FRAN); n = 0
+for _ in range(100 * 5):          # five texts a day for a hundred days
+    NOW[0] += DAY // 5; n += "think back" in ask(unprompted=True)
+print("looked back", n, "times in 500 texts over 100 days"); chk("rare over the long run", 2 <= n <= 7, n)
+
 print("RESULT: ALL PASS" if not fails else f"RESULT: {len(fails)} FAIL: {fails}")

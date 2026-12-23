@@ -15,6 +15,7 @@ Take a picture with your sim's phone and text it, or post it on Llamagram. The A
 **CORE MEMORIES**
 Big moments no longer fade after a week. Weddings, births, marriages ending, deaths, trips together, and life-changing conversations (a first "I love you," a proposal, a betrayal) stay with the sims who were part of them, and can come up later in texts and calls.
 - **Special everyday moments count too**: fishing with Grandpa, stargazing, a bedtime story, cooking or dancing together, and more. They're recorded from what really happened in the game, never written by the AI, and only between family and good friends.
+- **Sims reminisce, they don't repeat themselves.** A core memory comes up now and then, once it's a while ago, not in every text.
 - They're kept rare: each pair remembers each activity once, and a sim gets at most one of these a day.
 - See, edit, pin, remove, or write your own in Llamafone Settings > Manage contacts > pick a sim > Core memories.
 

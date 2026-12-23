@@ -141,7 +141,9 @@ def _other_parent_ids(parent_si, partner_si):
     try:
         from . import sim_context
         for b in _newborns(parent_si):
-            ids |= sim_context.parent_ids(getattr(b, "genealogy", None))
+            pids = sim_context.parent_ids(getattr(b, "genealogy", None))
+            if getattr(parent_si, "sim_id", None) in pids:      # not a housemate's baby
+                ids |= pids
     except Exception:
         pass
     ids.discard(getattr(parent_si, "sim_id", None))
@@ -264,7 +266,14 @@ def _newborns(parent_si, max_age_days=None, require_parent=False):
 
 
 def _newborn_names(parent_si, max_age_days=None):
-    return [_name(si) for si in _newborns(parent_si, max_age_days=max_age_days)]
+    """This parent's own; a baby whose parents can't be read counts."""
+    from . import sim_context
+    out = []
+    for si in _newborns(parent_si, max_age_days=max_age_days):
+        pids = sim_context.parent_ids(getattr(si, "genealogy", None))
+        if not pids or getattr(parent_si, "sim_id", None) in pids:
+            out.append(_name(si))
+    return out
 
 
 def _fire_announcement(recipient, contact, parent_si, label, dry_run=False):

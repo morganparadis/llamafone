@@ -70,6 +70,15 @@ ctx, ada, ben = g.sim_context, g.sim("Ada Bright"), g.sim("Ben Bright")
 # --- 1. It behaves like the game ---
 chk("weather, season, world", (ctx.get_current_weather(), ctx.get_current_season(), ctx.get_current_world()) == ("raining, cool", "Winter", "Willowcreek"), ctx.get_current_weather())
 chk("family, from the genealogy", g.phone._get_family_relationship(g.sim("Dot Field"), {}, recipient=ada) == "Mother")
+kid = g.phone._get_family_relationship
+cleo = g.sim("Cleo Bright")
+chk("married now beats the tree", kid(ben, {}, recipient=ada) == "Husband" and kid(ada, {}, recipient=ben) == "Wife")
+chk("grandparent, both ways", (kid(g.sim("Dot Field"), {}, recipient=cleo), kid(cleo, {}, recipient=g.sim("Dot Field"))) == ("Grandmother", "Granddaughter"))
+chk("in-law through the current spouse", kid(g.sim("Dot Field"), {}, recipient=ben) == "Mother-in-law")
+_ages = cleo.age, ada.age
+cleo.age, ada.age = ada.age, cleo.age
+chk("a child who's older than their parent is still the child", (kid(cleo, {}, recipient=ada), kid(ada, {}, recipient=cleo)) == ("Daughter", "Mother"), (kid(cleo, {}, recipient=ada), kid(ada, {}, recipient=cleo)))
+cleo.age, ada.age = _ages
 chk("work", ctx.get_sim_work_status(ada) == "supposed to be at work right now", ctx.get_sim_work_status(ada))
 chk("contacts have scores", {c["name"]: c["friendship"] for c in g.contacts(ada)}.get("Eli Stone") == 40, g.contacts(ada))
 again = json.loads(json.dumps(capture.Capture().world()))

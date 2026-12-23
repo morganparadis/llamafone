@@ -291,6 +291,10 @@ pick = _b._best_announcement(MOM, DAD)
 check("Ben (friendship -40, no family label) is picked as the recipient", pick[0] is DAD if pick else None, True)
 check("label says why", "other parent" in (pick[2] if pick else ""), True)
 check("sender is Ingrid with her real network entry", pick[1]["friendship"] if pick else None, -40)
+BABY.genealogy = Gen(mother=7, father=8)          # a housemate's baby
+check("a housemate's baby names nobody as the other parent", _b._other_parent_ids(MOM, None), set())
+check("...and isn't named in the announcement", _b._newborn_names(MOM), [])
+BABY.genealogy = Gen(mother=1, father=2)
 pick = _b._best_announcement(MOM, None)           # no partner passed: genealogy alone finds him
 check("found through the baby's genealogy even without a partner id", pick[0] is DAD if pick else None, True)
 check("excluded when he already knows", _b._best_announcement(MOM, DAD, exclude={2}), None)

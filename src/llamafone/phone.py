@@ -3283,7 +3283,13 @@ def _get_family_relationship(other_si, contact, recipient=None):
         main_rank is not None and other_rank is not None and other_rank < main_rank
     )
 
+    # Married now beats anything the family tree says about the same two.
+    if getattr(main_si, "spouse_sim_id", None) and main_si.spouse_sim_id == other_si.sim_id:
+        return male_or("Husband", "Wife")
+
     # Try genealogy tracker first — most precise. Walks up to 2 generations.
+    # The tree says who is whose parent, so age doesn't get a say here: with
+    # aging off, a child can end up older than their parent.
     try:
         gen = main_si.genealogy
         other_gen = other_si.genealogy
@@ -3292,12 +3298,12 @@ def _get_family_relationship(other_si, contact, recipient=None):
         my_parents = _parent_ids(gen)
         their_parents = _parent_ids(other_gen)
 
-        # 1. Direct parent: other is one of my parents (age-gated)
-        if other_si.sim_id in my_parents and other_can_be_parent_of_main:
+        # 1. Direct parent: other is one of my parents
+        if other_si.sim_id in my_parents:
             return male_or("Father", "Mother")
 
-        # 2. Direct child: I am one of other's parents (age-gated)
-        if main_si.sim_id in their_parents and other_can_be_child_of_main:
+        # 2. Direct child: I am one of other's parents
+        if main_si.sim_id in their_parents:
             return male_or("Son", "Daughter")
 
         # 3. Sibling: share a parent
@@ -3313,7 +3319,7 @@ def _get_family_relationship(other_si, contact, recipient=None):
                 psi = sm.get(pid)
                 if psi:
                     grandparent_ids |= _parent_ids(psi.genealogy)
-            if other_si.sim_id in grandparent_ids and other_can_be_parent_of_main:
+            if other_si.sim_id in grandparent_ids:
                 return male_or("Grandfather", "Grandmother")
 
             # 5. Grandchild: I am a parent of one of other's parents
@@ -3322,7 +3328,7 @@ def _get_family_relationship(other_si, contact, recipient=None):
                 psi = sm.get(pid)
                 if psi:
                     their_grandparent_ids |= _parent_ids(psi.genealogy)
-            if main_si.sim_id in their_grandparent_ids and other_can_be_child_of_main:
+            if main_si.sim_id in their_grandparent_ids:
                 return male_or("Grandson", "Granddaughter")
 
             # 5b. Great-grandparent: other is a parent of one of my grandparents
@@ -3364,25 +3370,26 @@ def _get_family_relationship(other_si, contact, recipient=None):
                     return male_or("Nephew", "Niece")
 
             # --- In-law detection: find my spouse, then check other's relation to them ---
-            spouse_id = None
-            try:
-                my_rt = main_si.relationship_tracker
-                for tid in my_rt.target_sim_gen():
-                    try:
-                        bits = list(my_rt.get_all_bits(tid))
-                        if not bits or _has_platonic_bit(bits):
-                            continue
-                        for b in bits:
-                            bn = sim_context._get_trait_name(b).lower()
-                            if "spouse" in bn or ("married" in bn and "unmarried" not in bn):
-                                spouse_id = tid
+            spouse_id = getattr(main_si, "spouse_sim_id", None)
+            if not hasattr(main_si, "spouse_sim_id"):
+                try:
+                    my_rt = main_si.relationship_tracker
+                    for tid in my_rt.target_sim_gen():
+                        try:
+                            bits = list(my_rt.get_all_bits(tid))
+                            if not bits or _has_platonic_bit(bits):
+                                continue
+                            for b in bits:
+                                bn = sim_context._get_trait_name(b).lower()
+                                if "spouse" in bn or ("married" in bn and "unmarried" not in bn):
+                                    spouse_id = tid
+                                    break
+                            if spouse_id:
                                 break
-                        if spouse_id:
-                            break
-                    except Exception:
-                        continue
-            except Exception:
-                pass
+                        except Exception:
+                            continue
+                except Exception:
+                    pass
 
             if spouse_id and spouse_id != other_si.sim_id:
                 spouse = sm.get(spouse_id)
@@ -3456,7 +3463,7 @@ def _get_family_relationship(other_si, contact, recipient=None):
             if has_compact("targetisparentof") or has_compact("isparentof"):
                 # other_si is the Target, recipient is the Actor — Target is Actor's parent
                 return male_or("Father", "Mother")
-            if has_compact("targetischildof") or has_compact("ischildof"):
+            if has_compact("ischildof") or has_compact("issonordaughterof"):
                 # Target is the child of Actor — other_si is the recipient's child
                 return male_or("Son", "Daughter")
             if has_compact("targetissiblingof") or has_compact("issiblingof"):
@@ -3513,7 +3520,7 @@ def _get_family_relationship(other_si, contact, recipient=None):
                     return male_or("Son", "Daughter")
             # If the other sim's tracker says main_si is their child,
             # then main_si is the child => other_si is the parent.
-            if other_has_compact("targetischildof") or other_has_compact("ischildof"):
+            if other_has_compact("ischildof") or other_has_compact("issonordaughterof"):
                 if other_can_be_parent_of_main:
                     return male_or("Father", "Mother")
             # Generic parent bit on the other side, direction inferred by age.

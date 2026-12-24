@@ -27,6 +27,7 @@ import traceback
 from interactions.base.super_interaction import SuperInteraction
 
 from . import phone, notifications, config, sim_context, dating
+from .i18n import raw, tr, ui
 
 
 _MESSAGE_INPUT = "message"
@@ -100,17 +101,16 @@ def _show_message_input(kind, anchor_sim, contact, on_submit, on_cancel=None, in
     Same protobuf-injection trick as the Reply dialog in phone.py.
     `on_cancel` also covers an empty message; `initial` prefills the box."""
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
         from distributor.shared_messages import IconInfoData
 
         verb = "Call" if kind == "call" else "Text"
         other_name = contact.get("name", "this sim")
 
-        loc_title = LocalizationHelperTuning.get_raw_text(f"{verb} {other_name}")
-        loc_text = LocalizationHelperTuning.get_raw_text("")
-        loc_send = LocalizationHelperTuning.get_raw_text("Send")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Cancel")
+        loc_title = ui(f"{verb} {other_name}")
+        loc_text = ui("")
+        loc_send = ui("Send")
+        loc_cancel = ui("Cancel")
 
         class _MessageDialog(UiDialogTextInputOkCancel):
             def on_text_input(self, text_input_name='', text_input=''):
@@ -129,7 +129,7 @@ def _show_message_input(kind, anchor_sim, contact, on_submit, on_cancel=None, in
                 # it directly on the protobuf.
                 ti.height = 100
                 if initial:
-                    ti.initial_value = LocalizationHelperTuning.get_raw_text(initial)
+                    ti.initial_value = raw(initial)
                 return msg
 
         dialog = _MessageDialog.TunableFactory().default(
@@ -191,15 +191,14 @@ def _show_recipient_picker(kind, anchor_sim, on_picked, on_cancel=None):
         return False
 
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_picker import UiSimPicker, SimPickerRow
         _log("  imported UiSimPicker, SimPickerRow")
 
         verb = "Call" if kind == "call" else "Text"
-        loc_title = LocalizationHelperTuning.get_raw_text(f"Who to {verb.lower()}?")
-        loc_text = LocalizationHelperTuning.get_raw_text("")
-        loc_ok = LocalizationHelperTuning.get_raw_text(verb)
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Cancel")
+        loc_title = ui("Who to call?" if kind == "call" else "Who to text?")
+        loc_text = ui("")
+        loc_ok = ui(verb)
+        loc_cancel = ui("Cancel")
 
         try:
             dialog = UiSimPicker.TunableFactory().default(
@@ -383,15 +382,14 @@ def _show_recipient_picker_multi(sim_info, max_pick, on_picked_list, on_cancel=N
         return False
 
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_picker import UiSimPicker, SimPickerRow
 
-        loc_title = LocalizationHelperTuning.get_raw_text("Text")
-        loc_text = LocalizationHelperTuning.get_raw_text(
+        loc_title = ui("Text")
+        loc_text = ui(
             f"Pick 1 for a text, or up to {max_pick} for a group text."
         )
-        loc_ok = LocalizationHelperTuning.get_raw_text("Text")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Cancel")
+        loc_ok = ui("Text")
+        loc_cancel = ui("Cancel")
 
         try:
             dialog = UiSimPicker.TunableFactory().default(
@@ -490,7 +488,6 @@ def _show_group_message_input(sim_info, contacts, on_message, on_cancel=None, in
     don't accept text_inputs, so we mirror the proven approach used by
     1:1 texts. Only the labels differ."""
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
 
         names = [c.get("name", "?") for c in contacts]
@@ -501,10 +498,10 @@ def _show_group_message_input(sim_info, contacts, on_message, on_cancel=None, in
         else:
             recipient_label = ", ".join(names[:-1]) + f", and {names[-1]}"
 
-        loc_title = LocalizationHelperTuning.get_raw_text(f"Group text to {recipient_label}")
-        loc_text = LocalizationHelperTuning.get_raw_text("")
-        loc_send = LocalizationHelperTuning.get_raw_text("Send")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Cancel")
+        loc_title = ui(f"Group text to {recipient_label}")
+        loc_text = ui("")
+        loc_send = ui("Send")
+        loc_cancel = ui("Cancel")
 
         class _GroupMessageDialog(UiDialogTextInputOkCancel):
             def on_text_input(self, text_input_name='', text_input=''):
@@ -517,7 +514,7 @@ def _show_group_message_input(sim_info, contacts, on_message, on_cancel=None, in
                 ti.text_input_name = _MESSAGE_INPUT
                 ti.height = 100
                 if initial:
-                    ti.initial_value = LocalizationHelperTuning.get_raw_text(initial)
+                    ti.initial_value = raw(initial)
                 return msg
 
         dialog = _GroupMessageDialog.TunableFactory().default(
@@ -1096,7 +1093,6 @@ def _show_settings_picker(anchor_sim):
     Picking a row calls _on_setting_picked which either flips a bool or
     opens a text-input for a numeric value, then re-opens the picker."""
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_picker import UiItemPicker, BasePickerRow
 
         settings = [d for d in _setting_definitions() if not d.get("home")]
@@ -1105,10 +1101,10 @@ def _show_settings_picker(anchor_sim):
         except Exception:
             version = "?"
 
-        loc_title = LocalizationHelperTuning.get_raw_text(f"Llamafone Settings (v{version})")
-        loc_text = LocalizationHelperTuning.get_raw_text("")
-        loc_ok = LocalizationHelperTuning.get_raw_text("Change")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Done")
+        loc_title = ui(f"Llamafone Settings (v{version})")
+        loc_text = ui("")
+        loc_ok = ui("Change")
+        loc_cancel = ui("Done")
 
         dialog = UiItemPicker.TunableFactory().default(
             anchor_sim,
@@ -1132,8 +1128,8 @@ def _show_settings_picker(anchor_sim):
                 hint_text = setting.get("hint", "")
                 row = BasePickerRow(
                     option_id=idx,
-                    name=LocalizationHelperTuning.get_raw_text(name_text),
-                    row_description=LocalizationHelperTuning.get_raw_text(hint_text),
+                    name=ui(name_text),
+                    row_description=ui(hint_text),
                     is_enable=True,
                 )
                 dialog.add_row(row)
@@ -1274,21 +1270,20 @@ def _show_bio_edit_dialog(anchor_sim, sim_id):
     if _off_for_this_save():
         return False
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
 
         sim_info = _extract_sim_info(anchor_sim)
         first = getattr(sim_info, "first_name", "you")
         existing = dating.get_sim_player_bio(sim_id)
 
-        loc_title = LocalizationHelperTuning.get_raw_text(f"{first}'s Llamadate bio")
-        loc_text = LocalizationHelperTuning.get_raw_text(
+        loc_title = ui(f"{first}'s Llamadate bio")
+        loc_text = ui(
             f"Write a bio for {first}'s Llamadate profile. Matches you "
             "message will see this alongside your first text, so make "
             "it a good pitch. Leave blank to clear."
         )
-        loc_ok = LocalizationHelperTuning.get_raw_text("Save")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Cancel")
+        loc_ok = ui("Save")
+        loc_cancel = ui("Cancel")
 
         _FIELD = "bio"
 
@@ -1305,7 +1300,7 @@ def _show_bio_edit_dialog(anchor_sim, sim_id):
                 ti.height = 140
                 if existing:
                     try:
-                        ti.initial_value = LocalizationHelperTuning.get_raw_text(existing)
+                        ti.initial_value = raw(existing)
                     except Exception:
                         pass
                 return msg
@@ -1354,13 +1349,12 @@ def _show_save_notes_dialog(anchor_sim):
     height, so the player has room for a paragraph."""
     from . import save_notes
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
 
         existing = save_notes.get_notes()
 
-        loc_title = LocalizationHelperTuning.get_raw_text("Save notes")
-        loc_text = LocalizationHelperTuning.get_raw_text(
+        loc_title = ui("Save notes")
+        loc_text = ui(
             "Free-form world context. Injected into every AI-generated "
             "call, text, story, and event in this save. Great for "
             "challenge rulesets, long-running narrative context, or "
@@ -1373,8 +1367,8 @@ def _show_save_notes_dialog(anchor_sim):
             "instruction in every prompt."
             "\n\nLeave blank to clear."
         )
-        loc_ok = LocalizationHelperTuning.get_raw_text("Save")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Cancel")
+        loc_ok = ui("Save")
+        loc_cancel = ui("Cancel")
 
         _FIELD = "save_notes"
 
@@ -1390,7 +1384,7 @@ def _show_save_notes_dialog(anchor_sim):
                 ti.height = 180
                 if existing:
                     try:
-                        ti.initial_value = LocalizationHelperTuning.get_raw_text(existing)
+                        ti.initial_value = raw(existing)
                     except Exception:
                         pass
                 return msg
@@ -1439,7 +1433,6 @@ def _show_sim_bios_picker(anchor_sim):
     manage-contacts uses."""
     from . import sim_bios
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_picker import UiItemPicker, BasePickerRow
     except Exception:
         _log_exc("_show_sim_bios_picker: import failed")
@@ -1482,14 +1475,14 @@ def _show_sim_bios_picker(anchor_sim):
     entries = sorted(entries, key=_sort_key)
 
     try:
-        loc_title = LocalizationHelperTuning.get_raw_text("Sim bios")
-        loc_text = LocalizationHelperTuning.get_raw_text(
+        loc_title = ui("Sim bios")
+        loc_text = ui(
             "Pick a sim to edit their bio. Sims with a bio set are "
             "marked [bio] and surface first. Bios apply anywhere the "
             "sim appears in a prompt."
         )
-        loc_ok = LocalizationHelperTuning.get_raw_text("Open")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Back")
+        loc_ok = ui("Open")
+        loc_cancel = ui("Back")
 
         dialog = UiItemPicker.TunableFactory().default(
             anchor_sim,
@@ -1510,7 +1503,7 @@ def _show_sim_bios_picker(anchor_sim):
         idx_to_entry = {}
         for idx, (sid, si, name) in enumerate(entries):
             existing_bio = sim_bios.get_bio(sid)
-            marker = "  [bio]" if existing_bio else ""
+            marker = "  " + tr("[bio]") if existing_bio else ""
             name_text = f"{name}{marker}"
             desc_text = ""
             if existing_bio:
@@ -1518,8 +1511,8 @@ def _show_sim_bios_picker(anchor_sim):
             try:
                 row = BasePickerRow(
                     option_id=idx,
-                    name=LocalizationHelperTuning.get_raw_text(name_text),
-                    row_description=LocalizationHelperTuning.get_raw_text(desc_text),
+                    name=raw(name_text),
+                    row_description=raw(desc_text),
                     is_enable=True,
                 )
                 dialog.add_row(row)
@@ -1562,14 +1555,13 @@ def _show_sim_bio_edit_dialog(anchor_sim, sim_id, sim_name):
     context (backstory, motivations, secrets)."""
     from . import sim_bios
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
 
         existing = sim_bios.get_bio(sim_id)
         display_name = sim_name or "this sim"
 
-        loc_title = LocalizationHelperTuning.get_raw_text(f"{display_name} bio")
-        loc_text = LocalizationHelperTuning.get_raw_text(
+        loc_title = raw(tr(f"{display_name} bio", inner=True))
+        loc_text = ui(
             f"Character notes for {display_name}. Backstory, motivations, "
             "secrets, quirks — anything you want the AI to know about "
             f"who {display_name} really is. Shapes their voice wherever "
@@ -1582,8 +1574,8 @@ def _show_sim_bio_edit_dialog(anchor_sim, sim_id, sim_name):
             f"the hidden truths that shape how they act."
             "\n\nLeave blank to clear."
         )
-        loc_ok = LocalizationHelperTuning.get_raw_text("Save")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Cancel")
+        loc_ok = ui("Save")
+        loc_cancel = ui("Cancel")
 
         _FIELD = "sim_bio"
 
@@ -1599,7 +1591,7 @@ def _show_sim_bio_edit_dialog(anchor_sim, sim_id, sim_name):
                 ti.height = 180
                 if existing:
                     try:
-                        ti.initial_value = LocalizationHelperTuning.get_raw_text(existing)
+                        ti.initial_value = raw(existing)
                     except Exception:
                         pass
                 return msg
@@ -1692,17 +1684,16 @@ def _set_model(name):
 
 def _show_ai_settings_picker(anchor_sim):
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_picker import UiItemPicker, BasePickerRow
 
         provider = config.get_provider()
-        loc_title = LocalizationHelperTuning.get_raw_text("AI settings")
-        loc_text = LocalizationHelperTuning.get_raw_text(
+        loc_title = ui("AI settings")
+        loc_text = ui(
             "To change the API key, edit llamafone.cfg, then type llama.reload in the "
             "cheat console."
         )
-        loc_ok = LocalizationHelperTuning.get_raw_text("Change")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Back")
+        loc_ok = ui("Change")
+        loc_cancel = ui("Back")
         dialog = UiItemPicker.TunableFactory().default(
             anchor_sim,
             title=lambda *_a, **_kw: loc_title,
@@ -1725,8 +1716,8 @@ def _show_ai_settings_picker(anchor_sim):
             row_actions.append(action)
             dialog.add_row(BasePickerRow(
                 option_id=len(row_actions) - 1,
-                name=LocalizationHelperTuning.get_raw_text(name),
-                row_description=LocalizationHelperTuning.get_raw_text(hint),
+                name=ui(name),
+                row_description=ui(hint),
                 is_enable=True,
             ))
 
@@ -1758,7 +1749,7 @@ def _show_ai_settings_picker(anchor_sim):
              "doesn't make sims write more. Raise it if messages get cut off or come back "
              "empty, which happens most with local models and OpenRouter. Tap to change.")
         _row("language", f"Language: {config.get_language()}",
-             "The language sims write in.")
+             "The language sims write in. Llamafone's menus follow it where there's a translation.")
         _row("test", "Test connection",
              "Sends a tiny test message with your current settings and tells you if it worked.")
 
@@ -1795,7 +1786,8 @@ def _show_ai_settings_picker(anchor_sim):
                     return
                 if action == "language":
                     _show_ai_text_input(anchor_sim, "language", "Language",
-                                        "The language sims write in, like English, Spanish, or French.",
+                                        "The language sims write in, like English, Spanish, or French. Llamafone's own "
+                                        "menus are in English and Brazilian Portuguese.",
                                         config.get_language())
                     return
                 if action == "test":
@@ -1833,17 +1825,16 @@ def _show_provider_picker(anchor_sim):
     on the row used to switch on the spot, so exploring the menu could
     break a working setup.)"""
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_picker import UiItemPicker, BasePickerRow
 
         current = config.get_provider()
-        loc_title = LocalizationHelperTuning.get_raw_text("Choose a provider")
-        loc_text = LocalizationHelperTuning.get_raw_text(
+        loc_title = ui("Choose a provider")
+        loc_text = ui(
             "The AI service that writes the messages. After switching, set Model to one of "
             "its models. The API key in llamafone.cfg has to match (Ollama and LM Studio need none)."
         )
-        loc_ok = LocalizationHelperTuning.get_raw_text("Choose")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Back")
+        loc_ok = ui("Choose")
+        loc_cancel = ui("Back")
         dialog = UiItemPicker.TunableFactory().default(
             anchor_sim,
             title=lambda *_a, **_kw: loc_title,
@@ -1863,9 +1854,9 @@ def _show_provider_picker(anchor_sim):
         for i, k in enumerate(keys):
             dialog.add_row(BasePickerRow(
                 option_id=i,
-                name=LocalizationHelperTuning.get_raw_text(
-                    _PROVIDER_LABELS[k] + ("  (current)" if k == current else "")),
-                row_description=LocalizationHelperTuning.get_raw_text(_PROVIDER_HINTS.get(k, "")),
+                name=ui(
+                    _PROVIDER_LABELS[k] + ("  " + tr("(current)") if k == current else "")),
+                row_description=ui(_PROVIDER_HINTS.get(k, "")),
                 is_enable=True,
             ))
 
@@ -1896,7 +1887,6 @@ def _show_ai_text_input(anchor_sim, what, title, prompt, existing):
     """One-line text box for the model name, max tokens, the language, or
     the server address."""
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
 
         _FIELD = "value"
@@ -1912,15 +1902,15 @@ def _show_ai_text_input(anchor_sim, what, title, prompt, existing):
                 ti.text_input_name = _FIELD
                 if existing:
                     try:
-                        ti.initial_value = LocalizationHelperTuning.get_raw_text(existing)
+                        ti.initial_value = raw(existing)
                     except Exception:
                         pass
                 return msg
 
-        loc_title = LocalizationHelperTuning.get_raw_text(title)
-        loc_text = LocalizationHelperTuning.get_raw_text(prompt)
-        loc_ok = LocalizationHelperTuning.get_raw_text("Save")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Cancel")
+        loc_title = ui(title)
+        loc_text = ui(prompt)
+        loc_ok = ui("Save")
+        loc_cancel = ui("Cancel")
         dialog = _AiInputDialog.TunableFactory().default(
             anchor_sim,
             text=lambda *_a, **_kw: loc_text,
@@ -1993,7 +1983,6 @@ def _show_dating_settings_picker(anchor_sim):
          all opted-in sims because it's the auto-events cadence knob)
     """
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_picker import UiItemPicker, BasePickerRow
 
         sim_info = _extract_sim_info(anchor_sim)
@@ -2001,14 +1990,14 @@ def _show_dating_settings_picker(anchor_sim):
         first = getattr(sim_info, "first_name", "you")
         entry = dating.get_sim_dating_entry(sim_id)
 
-        loc_title = LocalizationHelperTuning.get_raw_text(f"Llamadate — {first}")
-        loc_text = LocalizationHelperTuning.get_raw_text(
+        loc_title = ui(f"Llamadate — {first}")
+        loc_text = ui(
             f"Turn Llamadate on to start getting messages from local "
             f"singles {first} hasn't met -- each text explains how they "
             "got the number. Filters below narrow the pool."
         )
-        loc_ok = LocalizationHelperTuning.get_raw_text("Change")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Done")
+        loc_ok = ui("Change")
+        loc_cancel = ui("Done")
 
         dialog = UiItemPicker.TunableFactory().default(
             anchor_sim,
@@ -2033,10 +2022,10 @@ def _show_dating_settings_picker(anchor_sim):
         row_actions.append(("toggle_optin", sim_id))
         dialog.add_row(BasePickerRow(
             option_id=len(row_actions) - 1,
-            name=LocalizationHelperTuning.get_raw_text(
+            name=ui(
                 f"Llamadate: {'ON' if opted_in else 'OFF'}"
             ),
-            row_description=LocalizationHelperTuning.get_raw_text(
+            row_description=ui(
                 f"When on, {first} occasionally receives a first-time "
                 "text from an unmet sim. Off by default."
             ),
@@ -2048,8 +2037,8 @@ def _show_dating_settings_picker(anchor_sim):
         row_actions.append(("cycle_gender", sim_id))
         dialog.add_row(BasePickerRow(
             option_id=len(row_actions) - 1,
-            name=LocalizationHelperTuning.get_raw_text(f"Interested in: {gp_label}"),
-            row_description=LocalizationHelperTuning.get_raw_text(
+            name=ui(f"Interested in: {gp_label}"),
+            row_description=ui(
                 "Filter your dating pool by gender."
             ),
             is_enable=True,
@@ -2069,8 +2058,8 @@ def _show_dating_settings_picker(anchor_sim):
         row_actions.append(("cycle_age", sim_id))
         dialog.add_row(BasePickerRow(
             option_id=len(row_actions) - 1,
-            name=LocalizationHelperTuning.get_raw_text(f"Age range: {ap_label}"),
-            row_description=LocalizationHelperTuning.get_raw_text(
+            name=ui(f"Age range: {ap_label}"),
+            row_description=ui(
                 "Filter your dating pool by age. Auto uses the default "
                 "rule (teens match teens; adults match within one age "
                 "tier of their own)."
@@ -2087,8 +2076,8 @@ def _show_dating_settings_picker(anchor_sim):
         row_actions.append(("edit_bio", sim_id))
         dialog.add_row(BasePickerRow(
             option_id=len(row_actions) - 1,
-            name=LocalizationHelperTuning.get_raw_text(f"Your bio: {bio_preview}"),
-            row_description=LocalizationHelperTuning.get_raw_text(
+            name=ui(f"Your bio: {bio_preview}"),
+            row_description=ui(
                 f"Write {first}'s Llamadate bio. This gets sent along "
                 "with every intro you send, so your matches see who "
                 "they're talking to. Tap to edit."
@@ -2100,8 +2089,8 @@ def _show_dating_settings_picker(anchor_sim):
         row_actions.append(("cycle_frequency", None))
         dialog.add_row(BasePickerRow(
             option_id=len(row_actions) - 1,
-            name=LocalizationHelperTuning.get_raw_text(f"Frequency: {freq_label}"),
-            row_description=LocalizationHelperTuning.get_raw_text(
+            name=ui(f"Frequency: {freq_label}"),
+            row_description=ui(
                 "How often Llamadate texts arrive. Global setting -- "
                 "Off silences the feature even for opted-in sims."
             ),
@@ -2293,14 +2282,13 @@ def _show_group_settings_picker(anchor_sim, group):
     """One settings folder. Same rows and handlers as the main screen, just
     grouped; Back returns to the main screen."""
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_picker import UiItemPicker, BasePickerRow
 
         rows = [d for d in _setting_definitions() if d.get("home") == group]
-        loc_title = LocalizationHelperTuning.get_raw_text(_SETTING_GROUPS.get(group, "Settings"))
-        loc_text = LocalizationHelperTuning.get_raw_text("")
-        loc_ok = LocalizationHelperTuning.get_raw_text("Change")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Back")
+        loc_title = ui(_SETTING_GROUPS.get(group, "Settings"))
+        loc_text = ui("")
+        loc_ok = ui("Change")
+        loc_cancel = ui("Back")
         dialog = UiItemPicker.TunableFactory().default(
             anchor_sim,
             title=lambda *_a, **_kw: loc_title,
@@ -2319,8 +2307,8 @@ def _show_group_settings_picker(anchor_sim, group):
         for idx, setting in enumerate(rows):
             dialog.add_row(BasePickerRow(
                 option_id=idx,
-                name=LocalizationHelperTuning.get_raw_text(_format_value(setting)),
-                row_description=LocalizationHelperTuning.get_raw_text(setting.get("hint", "")),
+                name=ui(_format_value(setting)),
+                row_description=ui(setting.get("hint", "")),
                 is_enable=True,
             ))
 
@@ -2346,7 +2334,6 @@ def _show_int_input(anchor_sim, setting):
     """Open a text-input dialog to edit a numeric setting. Same protobuf
     injection trick as the Reply / outbound-text dialogs."""
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
 
         try:
@@ -2356,15 +2343,15 @@ def _show_int_input(anchor_sim, setting):
         lo, hi = setting.get("bounds", (None, None))
         range_hint = ""
         if lo is not None and hi is not None:
-            range_hint = f" (allowed: {lo}-{hi})"
+            range_hint = " " + tr(f"(allowed: {lo}-{hi})")
 
-        loc_title = LocalizationHelperTuning.get_raw_text(setting["label"].format(value=current))
-        loc_text = LocalizationHelperTuning.get_raw_text(
-            f"{setting.get('hint', '')}\nCurrent: {current}{range_hint}\n"
-            f"Enter a new value:"
+        loc_title = ui(setting["label"].format(value=current))
+        loc_text = raw(
+            f"{tr(setting.get('hint', ''))}\n{tr(f'Current: {current}')}{range_hint}\n"
+            f"{tr('Enter a new value:')}"
         )
-        loc_ok = LocalizationHelperTuning.get_raw_text("Save")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Cancel")
+        loc_ok = ui("Save")
+        loc_cancel = ui("Cancel")
 
         _FIELD = "value"
 
@@ -2442,7 +2429,6 @@ def _show_contact_manager_picker(anchor_sim):
     they don't collide."""
     from . import contact_prefs
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_picker import UiItemPicker, BasePickerRow
     except Exception:
         _log_exc("_show_contact_manager_picker: import failed")
@@ -2480,13 +2466,13 @@ def _show_contact_manager_picker(anchor_sim):
         # description area on lower-resolution / non-ultrawide displays,
         # which collides with the close (X) button. Scope info goes in
         # the description body instead.
-        loc_title = LocalizationHelperTuning.get_raw_text("Manage contacts")
-        loc_text = LocalizationHelperTuning.get_raw_text(
+        loc_title = ui("Manage contacts")
+        loc_text = ui(
             f"Preferences here apply only to {anchor_name or 'this sim'}. "
             f"Contacts with an existing state or note are marked in brackets."
         )
-        loc_ok = LocalizationHelperTuning.get_raw_text("Open")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Back")
+        loc_ok = ui("Open")
+        loc_cancel = ui("Back")
 
         dialog = UiItemPicker.TunableFactory().default(
             anchor_sim,
@@ -2511,9 +2497,9 @@ def _show_contact_manager_picker(anchor_sim):
             note = e.get("note")
             markers = []
             if state:
-                markers.append(state)
+                markers.append(tr(state))
             if note:
-                markers.append("note")
+                markers.append(tr("note"))
             marker = f"  [{', '.join(markers)}]" if markers else ""
             name_text = f"{contact.get('name', '?')}{marker}"
             desc_text = ""
@@ -2524,8 +2510,8 @@ def _show_contact_manager_picker(anchor_sim):
             try:
                 row = BasePickerRow(
                     option_id=idx,
-                    name=LocalizationHelperTuning.get_raw_text(name_text),
-                    row_description=LocalizationHelperTuning.get_raw_text(desc_text),
+                    name=raw(name_text),
+                    row_description=raw(desc_text),
                     is_enable=True,
                 )
                 dialog.add_row(row)
@@ -2567,7 +2553,6 @@ def _show_contact_actions(anchor_sim, sim_id, contact):
     member's view of this contact."""
     from . import contact_prefs
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_picker import UiItemPicker, BasePickerRow
     except Exception:
         _log_exc("_show_contact_actions: import failed")
@@ -2607,7 +2592,7 @@ def _show_contact_actions(anchor_sim, sim_id, contact):
     if current_note:
         note_preview = current_note[:100] + ("…" if len(current_note) > 100 else "")
         header_bits.append(f"Note: {note_preview}")
-    header_text = "\n".join(header_bits)
+    header_text = "\n".join(tr(b) for b in header_bits)
 
     # Action rows. Order: state changes first (most common), then note,
     # then clear-all last so it's not accidentally picked.
@@ -2625,10 +2610,10 @@ def _show_contact_actions(anchor_sim, sim_id, contact):
         # Keep title short so it doesn't wrap into the close-button
         # region on smaller displays. Scope + current-state details
         # go in the description body below.
-        loc_title = LocalizationHelperTuning.get_raw_text(name)
-        loc_text = LocalizationHelperTuning.get_raw_text(header_text)
-        loc_ok = LocalizationHelperTuning.get_raw_text("Apply")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Back")
+        loc_title = raw(name)
+        loc_text = raw(header_text)
+        loc_ok = ui("Apply")
+        loc_cancel = ui("Back")
 
         dialog = UiItemPicker.TunableFactory().default(
             anchor_sim,
@@ -2651,12 +2636,12 @@ def _show_contact_actions(anchor_sim, sim_id, contact):
             # is already active.
             display_label = label
             if key in ("muted", "paused", "priority") and current_state == key:
-                display_label = f"{label}  ← current"
+                display_label = f"{tr(label)}  ← {tr('current')}"
             try:
                 row = BasePickerRow(
                     option_id=idx,
-                    name=LocalizationHelperTuning.get_raw_text(display_label),
-                    row_description=LocalizationHelperTuning.get_raw_text(hint),
+                    name=ui(display_label),
+                    row_description=ui(hint),
                     is_enable=True,
                 )
                 dialog.add_row(row)
@@ -2728,7 +2713,6 @@ def _show_threads(anchor_sim, page=0):
     the top of the first page, texts anyone."""
     from . import messages
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_picker import UiItemPicker, BasePickerRow
     except Exception:
         _log_exc("_show_threads: import failed")
@@ -2757,10 +2741,10 @@ def _show_threads(anchor_sim, page=0):
 
     try:
         title = "Messages" if page == 0 else f"Messages (page {page + 1})"
-        loc_title = LocalizationHelperTuning.get_raw_text(title)
-        loc_text = LocalizationHelperTuning.get_raw_text("")
-        loc_ok = LocalizationHelperTuning.get_raw_text("Open")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Back" if page else "Close")
+        loc_title = ui(title)
+        loc_text = ui("")
+        loc_ok = ui("Open")
+        loc_cancel = ui("Back" if page else "Close")
         dialog = UiItemPicker.TunableFactory().default(
             anchor_sim,
             title=lambda *_a, **_kw: loc_title,
@@ -2777,8 +2761,8 @@ def _show_threads(anchor_sim, page=0):
             try:
                 dialog.add_row(BasePickerRow(
                     option_id=new_id,
-                    name=LocalizationHelperTuning.get_raw_text("New text..."),
-                    row_description=LocalizationHelperTuning.get_raw_text(
+                    name=ui("New text..."),
+                    row_description=ui(
                         "Text anyone in your contacts, or start a group." if _group_text_feature_enabled()
                         else "Text anyone in your contacts."),
                     is_enable=True,
@@ -2789,8 +2773,8 @@ def _show_threads(anchor_sim, page=0):
             try:
                 dialog.add_row(BasePickerRow(
                     option_id=idx,
-                    name=LocalizationHelperTuning.get_raw_text(t["title"]),
-                    row_description=LocalizationHelperTuning.get_raw_text(
+                    name=ui(t["title"]) if t["kind"] == "group" else raw(t["title"]),
+                    row_description=raw(
                         f"{messages.last_when(t)}. {messages.preview(t)}"),
                     is_enable=True,
                 ))
@@ -2801,8 +2785,8 @@ def _show_threads(anchor_sim, page=0):
                 left = len(threads) - start - _THREADS_PAGE_SIZE
                 dialog.add_row(BasePickerRow(
                     option_id=older_id,
-                    name=LocalizationHelperTuning.get_raw_text("Older threads..."),
-                    row_description=LocalizationHelperTuning.get_raw_text(f"{left} more"),
+                    name=ui("Older threads..."),
+                    row_description=ui(f"{left} more"),
                     is_enable=True,
                 ))
             except Exception:
@@ -2867,10 +2851,8 @@ def _show_thread(anchor_sim, thread, page=0, back=None):
     and a line says why."""
     from . import messages, photos, thread_send
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog import UiDialogOkCancel, UiDialogResponse
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
-        raw = LocalizationHelperTuning.get_raw_text
 
         draft_key = _draft_key(anchor_sim, thread)
         draft = _drafts.get(draft_key, "")
@@ -2885,9 +2867,9 @@ def _show_thread(anchor_sim, thread, page=0, back=None):
                                names=thread.get("kind") != "direct",
                                picture=lambda t: photos.tag(anchor_sim, t))
         if not pages[page]:
-            text = f"No texts with {thread['title'].split(' ')[0]} yet."
+            text = tr(f"No texts with {thread['title'].split(' ')[0]} yet.")
         if to["note"] and page == 0:
-            text += f'<p align="center"><br><font size="11">{messages._esc(to["note"])}</font></p>'
+            text += f'<p align="center"><br><font size="11">{messages._esc(tr(to["note"]))}</font></p>'
         title = thread["title"]
 
         class _ThreadDialog(UiDialogTextInputOkCancel):
@@ -2910,7 +2892,7 @@ def _show_thread(anchor_sim, thread, page=0, back=None):
             ok_label, cancel_label = "Earlier messages", "Back"
         else:
             ok_label, cancel_label = "Back", "Close"
-        loc_title, loc_text, loc_ok, loc_cancel = raw(title), raw(text), raw(ok_label), raw(cancel_label)
+        loc_title, loc_text, loc_ok, loc_cancel = ui(title), raw(text), ui(ok_label), ui(cancel_label)
         dialog = (_ThreadDialog if can_text else UiDialogOkCancel).TunableFactory().default(
             anchor_sim,
             title=lambda *_a, **_kw: loc_title,
@@ -2919,7 +2901,7 @@ def _show_thread(anchor_sim, thread, page=0, back=None):
             text_cancel=lambda *_a, **_kw: loc_cancel,
         )
         if can_text and has_earlier:
-            loc_earlier = raw("Earlier messages")
+            loc_earlier = ui("Earlier messages")
             dialog.set_responses((UiDialogResponse(
                 dialog_response_id=_EARLIER_BUTTON, text=lambda *_a, **_kw: loc_earlier,
                 ui_request=UiDialogResponse.UiDialogUiRequest.NO_REQUEST),))
@@ -2997,7 +2979,6 @@ def _show_contact_note_input(anchor_sim, sim_id, contact):
     injection pattern as the other text-input dialogs."""
     from . import contact_prefs
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
     except Exception:
         _log_exc("_show_contact_note_input: import failed")
@@ -3016,16 +2997,15 @@ def _show_contact_note_input(anchor_sim, sim_id, contact):
 
     # Short title to avoid wrap-into-close-button on smaller displays.
     # The description body carries the scope + full context.
-    loc_title = LocalizationHelperTuning.get_raw_text(f"Note about {name}")
-    scope_line = f"For {anchor_name}'s view only.\n" if anchor_name else ""
-    loc_text = LocalizationHelperTuning.get_raw_text(
-        f"{scope_line}"
+    loc_title = ui(f"Note about {name}")
+    scope_line = tr(f"For {anchor_name}'s view only.") + "\n" if anchor_name else ""
+    loc_text = raw(scope_line + tr(
         "Freeform text about this contact -- surfaced in AI prompts as "
         "context. E.g. 'kid's teacher', 'asked for space after breakup', "
         "'coworker on the marketing team'. Clear the text to remove."
-    )
-    loc_ok = LocalizationHelperTuning.get_raw_text("Save")
-    loc_cancel = LocalizationHelperTuning.get_raw_text("Cancel")
+    ))
+    loc_ok = ui("Save")
+    loc_cancel = ui("Cancel")
 
     _FIELD = "note"
 
@@ -3043,7 +3023,7 @@ def _show_contact_note_input(anchor_sim, sim_id, contact):
             # Seed the field with any existing note so edits are incremental.
             if existing_note:
                 try:
-                    ti.initial_value = LocalizationHelperTuning.get_raw_text(existing_note)
+                    ti.initial_value = raw(existing_note)
                 except Exception:
                     pass
             return msg
@@ -3139,16 +3119,15 @@ def _show_intro_target_picker(seeker_sim_info, on_picked):
         )
         return False
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_picker import UiSimPicker, SimPickerRow
 
-        loc_title = LocalizationHelperTuning.get_raw_text("Llamadate")
-        loc_text = LocalizationHelperTuning.get_raw_text(
+        loc_title = ui("Llamadate")
+        loc_text = ui(
             "Swipe through your feed. Someone catching your eye? Tap "
             "to peek at their profile before you slide into their DMs."
         )
-        loc_ok = LocalizationHelperTuning.get_raw_text("View profile")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Not tonight")
+        loc_ok = ui("View profile")
+        loc_cancel = ui("Not tonight")
 
         dialog = UiSimPicker.TunableFactory().default(
             seeker_sim_info,
@@ -3210,19 +3189,15 @@ def _show_bio_dialog(seeker_sim_info, contact, bio_text, on_write_intro, on_back
     used as the dialog icon so the player has a visual anchor.
     """
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog import UiDialogOkCancel
         from distributor.shared_messages import IconInfoData
 
         target_si = contact.get("sim_info")
         target_name = contact.get("name", "this sim")
-        loc_title = LocalizationHelperTuning.get_raw_text(f"{target_name}")
-        loc_text = LocalizationHelperTuning.get_raw_text(
-            bio_text if bio_text else
-            "(no bio yet -- their profile is pretty sparse.)"
-        )
-        loc_ok = LocalizationHelperTuning.get_raw_text("Message")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Back")
+        loc_title = raw(target_name)
+        loc_text = raw(bio_text) if bio_text else ui("(no bio yet -- their profile is pretty sparse.)")
+        loc_ok = ui("Message")
+        loc_cancel = ui("Back")
 
         dialog = UiDialogOkCancel.TunableFactory().default(
             seeker_sim_info,

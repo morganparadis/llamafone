@@ -63,5 +63,24 @@ chk("repeat: second backup kept separately", len(backs)==2)
 # 6. dormant (no current folder): no copy
 cur["id"]=None; n0=len(os.listdir(root)); save(0x4444)
 chk("dormant: no copy", not os.path.exists(os.path.join(root,"Slot_00004444")) or not os.listdir(os.path.join(root,"Slot_00004444")))
+# 7. another program has a file of the overwritten save open
+D="Slot_00005555"; os.makedirs(os.path.join(root,D))
+for n in ("SimBios.json","Only.json"): open(os.path.join(root,D,n),"w").write('{"other":"save"}')
+held=open(os.path.join(root,D,"SimBios.json")); cur["id"]=A; NOTES.clear(); save(0x5555); held.close()
+backs=[d for d in os.listdir(root) if d.startswith(D+".before-save-as-")]
+chk("file in use: this game's data still came along", digest(os.path.join(root,D))==src_digest and any("came along" in n for n in NOTES))
+chk("file in use: old data still backed up", len(backs)==1 and sorted(os.listdir(os.path.join(root,backs[0])))==["Only.json","SimBios.json"])
+# 8. a file that's busy for a moment, then one that stays busy
+real_copy, busy = shutil.copy2, [2]
+def flaky(a, b, **k):
+    if busy[0]:
+        busy[0] -= 1
+        raise PermissionError("busy")
+    return real_copy(a, b, **k)
+shutil.copy2=flaky
+cur["id"]=A; NOTES.clear(); save(0x6666)
+chk("busy for a moment: copied anyway", digest(os.path.join(root,"Slot_00006666"))==src_digest)
+busy[0]=9**9; cur["id"]=A; NOTES.clear(); save(0x7777); shutil.copy2=real_copy
+chk("stays busy: the player is told, the source is untouched", NOTES==[sid.SAVE_AS_FAILED] and digest(os.path.join(root,A))==src_digest)
 print("RESULT:", "ALL PASS" if not fails else fails)
 shutil.rmtree(T)

@@ -47,7 +47,7 @@
     "description": "A free phone-first script mod for The Sims 4 that generates AI-powered phone calls and text messages (bring your own AI -- Claude, OpenAI, Gemini, or a local model through Ollama or LM Studio). Random sims call and text you in character, shaped by their traits, careers, relationships, and what's actually happening in your save.",
     "url": "https://llamafone.com/",
     "downloadUrl": "https://github.com/morganparadis/llamafone/releases/latest",
-    "softwareVersion": "4.0.0",
+    "softwareVersion": "4.0.1",
     "image": "https://llamafone.com/img/llamafonelogo-square.PNG",
     "author": { "@type": "Person", "name": "morganparadis" },
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -1208,6 +1208,21 @@ model = llama-3.2-3b-instruct   # the model's name in LM Studio</code></pre>
   <p class="muted">What's changed in each release, newest first.</p>
 
   <ol class="changelog-list">
+
+    <li class="changelog-entry">
+      <div class="changelog-date">December 23, 2026</div>
+      <div class="changelog-body">
+        <h3>Notes that stay put, and menus in Portuguese (v4.0.1)</h3>
+        <p>Drop-in over v4.0.0. If you're on v3.8.2 through v3.9.0, please update.</p>
+        <ul>
+          <li><strong>Saves can't take each other's notes.</strong> If you have 10 or more saves, opening one could pick up another save's notes, bios, and contacts, and leave that other save without them.</li>
+          <li><strong>Save As.</strong> If another program, like an antivirus or OneDrive, was using a file at that moment, your notes, bios, and messages could stay behind in the old save. Llamafone now tries again, and tells you if the copy didn't work.</li>
+          <li><strong>New games.</strong> Notes, contact settings, and bios typed before a new game's first save weren't kept. Llamafone now tells you to save the game once first, and if your text ever can't be saved, it shows it so you can copy it.</li>
+          <li><strong>Menus in Brazilian Portuguese.</strong> Llamafone's settings, buttons, and pop-ups follow the Language setting (Llamafone Settings &gt; AI settings). The buttons on the phone and in the Relationships panel follow the game's own language.</li>
+          <li><strong>Fix a translation, or add your own language.</strong> Type <code>llama.translation</code> in the cheat console, edit <code>Llamafone_Translation.txt</code>, then type <code>llama.reload</code>.</li>
+        </ul>
+      </div>
+    </li>
 
     <li class="changelog-entry">
       <div class="changelog-date">December 22, 2026</div>

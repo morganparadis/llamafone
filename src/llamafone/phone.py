@@ -11,6 +11,7 @@ import re
 import threading
 
 from . import api_client, sim_context, config, journal, notifications, moodlets, events, interactions, past_events, group_texts, contact_prefs, core_memories, visits
+from .i18n import Written, raw, ui
 
 
 def _log_error(message):
@@ -192,7 +193,6 @@ def _show_reply_input_dialog(caller_sim_info, anchor_sim, group_id=None):
     for group threads).
     """
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
         from distributor.shared_messages import IconInfoData
 
@@ -215,10 +215,10 @@ def _show_reply_input_dialog(caller_sim_info, anchor_sim, group_id=None):
             title_str = f"Reply to {other_name}" if other_name else "Reply"
             text_str = ""
 
-        loc_title = LocalizationHelperTuning.get_raw_text(title_str)
-        loc_text = LocalizationHelperTuning.get_raw_text(text_str)
-        loc_send = LocalizationHelperTuning.get_raw_text("Send")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Cancel")
+        loc_title = ui(title_str)
+        loc_text = ui(text_str)
+        loc_send = ui("Send")
+        loc_cancel = ui("Cancel")
 
         # UiDialogTextInputOkCancel needs build_msg to add a text_input field to
         # the protobuf. We subclass to inject one named field directly instead
@@ -306,7 +306,6 @@ def _show_phone_dialog(caller_sim_info, title, message, ring=True, recipient_sim
     a caller bug worth surfacing rather than silently papering over.
     """
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog import UiDialogOkCancel, PhoneRingType
         from distributor.shared_messages import IconInfoData
         import services
@@ -320,10 +319,10 @@ def _show_phone_dialog(caller_sim_info, title, message, ring=True, recipient_sim
             _log_error("_show_phone_dialog: no recipient_sim_info -- refusing to show; caller should fall back to notifications.show")
             return False
 
-        loc_text = LocalizationHelperTuning.get_raw_text(message)
-        loc_title = LocalizationHelperTuning.get_raw_text(title)
-        loc_reply = LocalizationHelperTuning.get_raw_text("Reply")
-        loc_dismiss = LocalizationHelperTuning.get_raw_text("Dismiss")
+        loc_text = raw(message)
+        loc_title = ui(title)
+        loc_reply = ui("Reply")
+        loc_dismiss = ui("Dismiss")
 
         dialog = UiDialogOkCancel.TunableFactory().default(
             anchor_sim,
@@ -4365,7 +4364,7 @@ def generate_call_for(recipient, contact, callback=None, output=None):
             if caller_si:
                 shown = _show_phone_dialog(caller_si, title, text, recipient_sim_info=recipient)
             if not shown:
-                notifications.show(title, text, output=output)
+                notifications.show(title, Written(text), output=output)
         elif error:
             notifications.show_error(error, output=output)
         if callback:
@@ -4510,7 +4509,7 @@ def generate_text_for(recipient, contact, callback=None, output=None,
             if sender_si:
                 shown = _show_phone_dialog(sender_si, title, text, ring=False, recipient_sim_info=recipient)
             if not shown:
-                notifications.show(title, text, output=output)
+                notifications.show(title, Written(text), output=output)
         elif error:
             notifications.show_error(error, output=output)
         if callback:
@@ -4701,7 +4700,7 @@ def generate_reply(player_message, callback=None, output=None):
                     ring = (kind == "call")
                     shown = _show_phone_dialog(sender_si, title, text_clean, ring=ring, recipient_sim_info=recipient)
                 if not shown:
-                    notifications.show(title, text_clean, output=output)
+                    notifications.show(title, Written(text_clean), output=output)
                 core_memories.record_conversation(core_memory, contact.get("sim_info"), geo_main, save=memory_save)
                 visits.note(coming, contact.get("sim_info"), host, memory_save)
                 if callback:
@@ -4931,7 +4930,7 @@ def send_text(contact, player_message, callback=None, output=None,
             if sender_si:
                 shown = _show_phone_dialog(sender_si, title, text_clean, ring=False, recipient_sim_info=main_si)
             if not shown:
-                notifications.show(title, text_clean, output=output)
+                notifications.show(title, Written(text_clean), output=output)
             core_memories.record_conversation(core_memory, contact.get("sim_info"), main_si, save=memory_save)
             visits.note(coming, contact.get("sim_info"), main_si, memory_save)
             if callback:
@@ -5056,7 +5055,7 @@ def send_call(contact, player_topic, callback=None, output=None, sender_si=None)
             if caller_si:
                 shown = _show_phone_dialog(caller_si, title, text, recipient_sim_info=main_si)
             if not shown:
-                notifications.show(title, text, output=output)
+                notifications.show(title, Written(text), output=output)
             core_memories.record_conversation(core_memory, caller_si, main_si, save=memory_save)
             visits.note(coming, caller_si, main_si, memory_save)
         elif error:
@@ -5751,7 +5750,7 @@ def _generate_next_group_reply(group_id, active, cursor, this_round_replies,
         except Exception as _de:
             _log_error(f"group reply dialog failed for {my_name}: {type(_de).__name__}: {_de}")
         if not shown:
-            notifications.show(title, display_text, output=output)
+            notifications.show(title, Written(display_text), output=output)
 
         # Update the reply-button routing pointer so the next player
         # reply routes to THIS group, not any lingering 1:1 conversation.

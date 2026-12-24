@@ -38,6 +38,7 @@ import zlib
 
 from . import config
 from . import save_id as _save_id
+from .i18n import Written, tr
 
 _FILENAME = "Photos.json"
 _IMG_TYPE, _IMG_GROUP = 0xE88DB35F, 0x00800000
@@ -878,8 +879,8 @@ def _label(tex, obj=None):
     else:
         title = f"Photo of {who}" if who else "Photo"
     when = _when(tex)
-    title = _custom(obj, "custom_name") or title
-    return title, " · ".join(x for x in ((when[:1].upper() + when[1:]) if when else None, _custom(obj, "custom_description")) if x)
+    title = _custom(obj, "custom_name") or tr(title)
+    return Written(title), Written(" · ".join(x for x in (tr(when[:1].upper() + when[1:]) if when else None, _custom(obj, "custom_description")) if x))
 
 
 # ---------------------------------------------------------------------------

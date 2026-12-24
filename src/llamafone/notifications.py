@@ -3,13 +3,15 @@ Displays text to the player via Sims 4 UI notifications.
 Falls back to cheat console output if the UI isn't available.
 """
 
+from .i18n import Written, raw, tr, ui
+
 _NOTIFICATION_MAX_CHARS = 800
 
 
 def _truncate(text, max_chars=_NOTIFICATION_MAX_CHARS):
     if len(text) <= max_chars:
         return text
-    return text[:max_chars].rsplit(" ", 1)[0] + "... [See cheat console for full text]"
+    return text[:max_chars].rsplit(" ", 1)[0] + "... " + tr("[See cheat console for full text]")
 
 
 def _show_game_notification(title, message):
@@ -21,7 +23,6 @@ def _show_game_notification(title, message):
     display_text = _truncate(message)
 
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog_notification import UiDialogNotification
         import services
 
@@ -43,8 +44,8 @@ def _show_game_notification(title, message):
             return False
 
         # Build localized text as lambdas (not lambda **_:, just lambda:)
-        loc_text = LocalizationHelperTuning.get_raw_text(display_text)
-        loc_title = LocalizationHelperTuning.get_raw_text(title)
+        loc_text = raw(display_text)
+        loc_title = raw(title)
 
         notification = UiDialogNotification.TunableFactory().default(
             sim_info,
@@ -65,6 +66,7 @@ def show(title, message, output=None):
     Tries the in-game notification popup first.
     Always echoes to the cheat console so nothing is lost.
     """
+    title, message = str(tr(title)), str(tr(message))
     _show_game_notification(title, message)
 
     full_text = f"[Llamafone - {title}]\n{message}"
@@ -122,7 +124,6 @@ def show_update_prompt(current_version, latest_version, url):
         f"Click Update now to open the download page in your browser."
     )
     try:
-        from sims4.localization import LocalizationHelperTuning
         from ui.ui_dialog import UiDialogOkCancel
         import services
 
@@ -133,10 +134,10 @@ def show_update_prompt(current_version, latest_version, url):
         if not sim_info:
             raise RuntimeError("no active sim on client")
 
-        loc_title = LocalizationHelperTuning.get_raw_text(title)
-        loc_text = LocalizationHelperTuning.get_raw_text(message)
-        loc_ok = LocalizationHelperTuning.get_raw_text("Update now")
-        loc_cancel = LocalizationHelperTuning.get_raw_text("Later")
+        loc_title = ui(title)
+        loc_text = ui(message)
+        loc_ok = ui("Update now")
+        loc_cancel = ui("Later")
 
         dialog = UiDialogOkCancel.TunableFactory().default(
             sim_info,
@@ -159,9 +160,9 @@ def show_update_prompt(current_version, latest_version, url):
     except Exception:
         # Dialog path failed -- fall back to a plain notification so
         # the player still sees the update news, just without buttons.
-        show(title, f"{message}\n\n{url}")
+        show(title, f"{tr(message)}\n\n{url}")
         return False
 
 
 def show_result(feature_name, text, output=None):
-    show(feature_name, text, output=output)
+    show(feature_name, Written(text), output=output)

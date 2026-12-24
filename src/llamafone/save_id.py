@@ -725,6 +725,19 @@ def _auto_save_slot_id():
     return _auto_save_slot_const[0]
 
 
+def _keep_trying(action, *paths):
+    """Antivirus or OneDrive can hold a file for a moment right after it was
+    written, and Windows then refuses. Nearly always gone within a second."""
+    import time
+    for wait in (0.05, 0.1, 0.2, 0.4, None):
+        try:
+            return action(*paths)
+        except OSError:
+            if wait is None:
+                raise
+            time.sleep(wait)
+
+
 def _carry_over_on_save_as(src_id, dst_id):
     """Save As to another slot: the new save is a copy of this game, so
     its Llamafone data comes along (messages, memories, bios, notes,
@@ -746,13 +759,40 @@ def _carry_over_on_save_as(src_id, dst_id):
         while os.path.exists(backup):
             backup = f"{dst}.before-save-as-{stamp}-{n}"
             n += 1
-        os.rename(dst, backup)
-    elif os.path.isdir(dst):
-        os.rmdir(dst)
-    shutil.copytree(src, dst)
+    copy = lambda a, b: _keep_trying(shutil.copy2, a, b)
+    in_place = False
+    if backup:
+        try:
+            _keep_trying(os.rename, dst, backup)
+        except OSError as e:
+            # Something keeps a file open: copy it to the backup instead.
+            _log(f"save hook: {dst_id} couldn't be moved ({type(e).__name__}: {e}), copying it")
+            shutil.copytree(dst, backup, copy_function=copy)
+            in_place = True
+    if in_place:
+        for folder, _dirs, files in os.walk(src):
+            into = os.path.join(dst, os.path.relpath(folder, src))
+            os.makedirs(into, exist_ok=True)
+            for name in files:
+                copy(os.path.join(folder, name), os.path.join(into, name))
+        # What only the old save had; it's in the backup.
+        for folder, _dirs, files in os.walk(dst):
+            for name in files:
+                if not os.path.exists(os.path.join(src, os.path.relpath(folder, dst), name)):
+                    _keep_trying(os.remove, os.path.join(folder, name))
+    else:
+        if os.path.isdir(dst):
+            _keep_trying(os.rmdir, dst)
+        shutil.copytree(src, dst, copy_function=copy)
     _log(f"save hook: Save As {src_id} -> {dst_id}: copied Llamafone data"
          + (f"; the slot's previous data moved to {os.path.basename(backup)}" if backup else ""))
     return True
+
+
+SAVE_AS_FAILED = (
+    "Your sims' messages, memories, bios, and notes couldn't all be copied to this new save. "
+    "They're safe in the save you came from: load that one and use Save As again."
+)
 
 
 def _on_real_save(save_game_data):
@@ -790,6 +830,11 @@ def _on_real_save(save_game_data):
                                    "bios, and notes came along.")
         except Exception as e:
             _log(f"save hook: Save As copy {src_id} -> {sid} failed: {type(e).__name__}: {e}")
+            try:
+                from . import notifications
+                notifications.show("Llamafone", SAVE_AS_FAILED)
+            except Exception:
+                pass
     _last_real_save_id = sid
     _last_real_slot_name = saved_name
     was_dormant = _last_handled_save_id is None

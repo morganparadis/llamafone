@@ -2,6 +2,8 @@
 
 A phone-first AI mod for The Sims 4. Random sims call and text you in character — voices shaped by their traits, mood, relationships, and what's actually happening in your save. Bring your own AI — Claude, OpenAI, Gemini, or a local model through Ollama or LM Studio — and pick up calls and texts that read like they were written for the people in front of you.
 
+**v4.0.1:** save notes, contact notes, and sim bios stay with their own save, and Llamafone's menus come in Brazilian Portuguese (set `language` to Portuguese; `llama.translation` writes a file for other languages).
+
 **v4.0.0:** photos (text a picture or post it on Llamagram, and the AI looks at what's really in it), core memories (weddings, births, trips, and special everyday moments stay with the sims who lived them), sims who come over when you invite them, and texting right from Messages. Photos need an AI model that can see images.
 
 **v3.9.0:** Messages shows your text threads as a real chat, call, text, or read messages from a sim's portrait in the Relationships panel, and a new setting decides how far apart the worlds are (sims in other worlds now meet up for dinner by default).
@@ -323,6 +325,7 @@ Llamafone has its own home-screen tile on the phone — no more digging through 
 | `llama.journal` / `llama.journal_sim First Last` / `llama.journal_clear` | View or clear journal entries |
 | `llama.auto_events on\|off` / `llama.fire_auto <type>` | Toggle or fire auto-events |
 | `llama.reload` | Reload config file after editing `llamafone.cfg` by hand |
+| `llama.translation` | Write `Llamafone_Translation.txt` next to `llamafone.cfg`, to translate the menus or change the wording |
 | `llama.testconnection` | Provider-aware diagnostic — for Ollama and LM Studio users, walks through reachability, available models, and end-to-end generation |
 | `llama.testprovider` / `llama.testweather` / `llama.scanworlds` | Provider ping / weather-service dump / household world audit |
 | `llama.debug` / `llama.debugsim` / `llama.dumpphone` / `llama.dumpprompt` | Internal state dumps for diagnostics |
@@ -387,7 +390,7 @@ Two paths to change settings:
 | `lmstudio_endpoint` | `http://localhost:1234` | ❌ | Only used when provider = `lmstudio` |
 | `max_tokens` | `1024` | ❌ | The longest a reply can be (in tokens; also in game as Max tokens). It doesn't make sims write more. Raise it if messages get cut off or come back empty, which happens most with local models and OpenRouter. |
 | `thinking_effort` | `auto` | ❌ | Claude only. How hard Claude thinks before replying: `auto` (xhigh for Haiku 5.x, model default otherwise), or `low` / `medium` / `high` / `xhigh`. Higher is more accurate but slower and costs more. (`max` isn't supported: it thinks so long the reply comes back empty; a cfg set to `max` uses `xhigh`.) |
-| `language` | `English` | ❌ | Language for all generated content |
+| `language` | `English` | ❌ | The language sims write in. Portuguese also switches Llamafone's menus to Brazilian Portuguese. For other languages, or to change the wording, type `llama.translation` in the cheat console, edit `Llamafone_Translation.txt`, then type `llama.reload`. |
 | `phone_allow_ghosts` | `true` | ✅ | Allow ghost sims to call/text |
 | `auto_events_enabled` | `false` | ✅ | Turn on random auto-events |
 | `auto_event_interval_minutes` | `20` | ✅ | Real-world minutes between checks |

@@ -18,6 +18,7 @@ COMMANDS:
   llama.goals                      Generate weekly goals for this session
   llama.chat <message>             Chat with the AI about your game
   llama.reload                     Reload config (after editing llamafone.cfg)
+  llama.translation                Write Llamafone_Translation.txt (translate the menus)
   llama.auto_events on|off         Enable/disable random auto-events mid-session
 """
 
@@ -26,7 +27,7 @@ try:
     import sims4.resources
     import services
     from . import config
-    from . import sim_context, dialogue, storyteller, event_generator, notifications, api_client, auto_events, journal, phone, contact_prefs
+    from . import sim_context, dialogue, storyteller, event_generator, notifications, api_client, auto_events, journal, phone, contact_prefs, i18n
 
     # -------------------------------------------------------------------------
     # Helpers
@@ -104,11 +105,13 @@ try:
         output("  llama.chat <message>       — chat about your game")
         output("  llama.journal              — view recent journal entries")
         output("  llama.reload               — reload config file")
+        output("  llama.translation          — write a file for translating Llamafone's menus")
 
     @sims4.commands.Command("llama.reload", command_type=sims4.commands.CommandType.Live)
     def cmd_reload(_connection=None):
         output = sims4.commands.CheatOutput(_connection)
         config.reload_config()
+        i18n.reload()  # and to Llamafone_Translation.txt
         auto_events.restart()  # pick up any changes to auto-event settings
         if config.is_configured():
             output("[Llamafone] Config reloaded. API key found — you're good to go!")
@@ -116,6 +119,25 @@ try:
             output("[Llamafone] Config reloaded. Still no API key found.")
             output(f"[Llamafone] Config file: {config.config_path() or 'NOT FOUND'}")
             output("[Llamafone] Make sure llamafone.cfg is in your Mods folder.")
+
+    @sims4.commands.Command("llama.translation", command_type=sims4.commands.CommandType.Live)
+    def cmd_translation(_connection=None):
+        """Write Llamafone_Translation.txt, to translate the menus or fix a
+        translation. Never replaces one that's already there."""
+        output = sims4.commands.CheatOutput(_connection)
+        try:
+            path, made = i18n.write_file()
+        except Exception as e:
+            output(f"[Llamafone] Couldn't write the translation file: {type(e).__name__}: {e}")
+            return
+        if not path:
+            output("[Llamafone] Couldn't find your Mods folder (no llamafone.cfg loaded).")
+        elif made:
+            output(f"[Llamafone] Wrote {path}")
+            output("[Llamafone] Edit the TR lines, save the file, then type llama.reload.")
+        else:
+            output(f"[Llamafone] You already have {path} -- left as it is.")
+            output("[Llamafone] After editing it, type llama.reload. For a fresh one, rename or move that file first.")
 
     @sims4.commands.Command("llama.saveinfo", command_type=sims4.commands.CommandType.Live)
     def cmd_saveinfo(_connection=None):

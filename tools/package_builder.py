@@ -417,6 +417,22 @@ STRINGS = {
     0x00CA2600: "Send Picture",
 }
 
+# Translations of the buttons above, by language code (the high byte of the
+# instance, see STBL_LANGUAGES). They follow the game's own language, not the
+# `language` setting in llamafone.cfg. Anything not listed stays in English.
+# 0x11 is the game's only Portuguese, and it's Brazilian.
+TRANSLATED_STRINGS = {
+    0x11: {
+        0x00CA2000: "Postar no Llamagram",
+        0x00CA2100: "Notificações do Llamagram",
+        0x00CA2200: "Ligar",
+        0x00CA2300: "Mandar mensagem",
+        0x00CA2400: "Mensagens",
+        0x00CA2500: "Fotos",
+        0x00CA2600: "Enviar foto",
+    },
+}
+
 # STBL packaging:
 #   group    = 0x80000000 (convention used by every shipping mod we've
 #              inspected -- WorldTour, Basemental). At group=0 the game
@@ -430,7 +446,8 @@ STBL_INSTANCE = 0x0080000000000001
 # game set to another language found no text for our own names and
 # showed blank buttons (Llamadate, Llamagram Post, Llamagram
 # Notifications on an Italian game, issue #10); buttons that reuse the
-# game's own strings were fine. The names stay in English. Codes are the
+# game's own strings were fine. Languages without a translation above
+# get the English names. Codes are the
 # high byte of the instance, read from a shipping mod's STBLs
 # (thatssojordy_WorldTour_CORE: 18 languages) plus 0x16 (Swedish).
 STBL_LANGUAGES = (0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
@@ -458,8 +475,8 @@ def main():
     # Only ship an STBL if we actually have strings to add. We don't --
     # see the STRINGS comment for why.
     if STRINGS:
-        stbl_body = build_stbl_v5(STRINGS)
         for lang in STBL_LANGUAGES:
+            stbl_body = build_stbl_v5({**STRINGS, **TRANSLATED_STRINGS.get(lang, {})})
             resources.append((TYPE_STBL, STBL_GROUP, STBL_INSTANCE | (lang << 56), stbl_body))
         print(f"  + STBL ({len(STRINGS)} strings x {len(STBL_LANGUAGES)} languages)")
 

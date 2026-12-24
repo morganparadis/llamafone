@@ -445,6 +445,7 @@ ud = types.ModuleType("ui.ui_dialog"); ud.UiDialogResponse = Resp
 uu = types.ModuleType("ui"); uu.__path__ = []
 sys.modules.update({"ui": uu, "ui.ui_dialog_generic": ug, "ui.ui_dialog": ud})
 real_raw, social._raw = social._raw, lambda s: s
+real_ui, social._ui = social._ui, lambda s: s
 GOT = []
 real_input(FRAN, "t", "Text it", FRAN, lambda w: GOT.append(("ok", w)), allow_empty=True,
            extra=[("A", lambda w: GOT.append(("A", w))), ("B", lambda w: GOT.append(("B", w)))])
@@ -455,7 +456,7 @@ hit(d, True, 1, " x "); hit(d, False, d.buttons[1].id, " y "); hit(d, False, 2, 
 chk("each button does its own thing, Cancel nothing", GOT == [("ok", "x"), ("B", "y")], GOT)
 BOX.clear(); hit(d, False, d.buttons[0].id, None)
 chk("typed words missing: asks again with an OK box instead of losing them", len(GOT) == 2 and BOX[-1].ok == "A" and BOX[-1].names == [])
-BOX[-1].submit("w"); chk("...which does the same thing", GOT[-1] == ("A", "w")); social._raw = real_raw
+BOX[-1].submit("w"); chk("...which does the same thing", GOT[-1] == ("A", "w")); social._raw, social._ui = real_raw, real_ui
 
 ph._offer = lambda si: OFFER.append((si, ph._new.pop((phone._load_epoch, si.sim_id), [])))
 ph.vision_problem, ph.image, ph.threading = REAL

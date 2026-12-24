@@ -41,8 +41,9 @@ import random
 import threading
 import uuid
 
-from . import config, sim_context
+from . import config, i18n, sim_context
 from . import save_id as _save_id
+from .i18n import Written, tr
 
 _FILENAME = "Feed.json"
 _SCHEMA_VERSION = 1
@@ -211,7 +212,7 @@ def _shown(post):
 def _own_words(post):
     """A post's text the way the player sees it: only what was written, never
     the AI's description, which would look like a caption."""
-    return ((post.get("text") or "") + (" [photo]" if post.get("photo") else "")).strip()
+    return ((post.get("text") or "") + (" " + tr("[photo]") if post.get("photo") else "")).strip()
 
 
 def _set_photo_desc(post_id, desc):
@@ -1156,10 +1157,11 @@ def _stats_line(post):
     views, likes, comments, g = _current_stats(post)
 
     def _n(v, word):
-        return f"{_fmt(v)} {word}{'' if v == 1 else 's'}"
-    tail = " so far" if g < 0.95 else ""
+        return tr(f"{_fmt(v)} {word}{'' if v == 1 else 's'}")
+    so_far = " " + tr("so far")
+    tail = so_far if g < 0.95 else ""
     if not (post.get("reception") or post.get("projection")):
-        return _n(comments, "comment") + " so far"
+        return _n(comments, "comment") + so_far
     # No comments to read yet: leave the count out rather than show
     # "0 comments" under hundreds of likes.
     if not comments:
@@ -1331,11 +1333,11 @@ def _settle_reception(post_id, poster_si, picked):
             pts += _add_fame(poster_si, _MILESTONE_FAME)
         fame_note = ""
         if crossed:
-            fame_note = f" You passed {_fmt(crossed[-1])} followers!"
+            fame_note = tr(f" You passed {_fmt(crossed[-1])} followers!")
         if pts > 0:
-            fame_note += " Your fame went up."
+            fame_note += tr(" Your fame went up.")
         elif pts < 0:
-            fame_note += " Your fame took a small hit."
+            fame_note += tr(" Your fame took a small hit.")
         _log(f"post {post_id} landed '{tier}': followers {before} -> {after}; "
              f"milestones {crossed or '-'}; fame {pts:+.1f} pts")
         if not _comment_popups() or post.get("quiet_resume"):
@@ -1351,7 +1353,7 @@ def _settle_reception(post_id, poster_si, picked):
                   if after != before else f" {_fmt(after)} followers.")
         if breakout and not (post.get("projection") or {}).get("scandal"):
             follow = f" {_fmt(after)} followers and climbing fast."
-        notifications.show("Llamagram", f"{verb} {_stats_line(post)}.{follow}{fame_note}")
+        notifications.show("Llamagram", f"{tr(verb)} {_stats_line(post)}.{tr(follow)}{fame_note}")
     except Exception as e:
         _log(f"settle reception for {post_id} raised: {type(e).__name__}: {e}")
 
@@ -1444,7 +1446,7 @@ def player_post(poster_si, text, audience="friends", output=None, photo=None):
     audience = "public" if str(audience).lower().startswith("pub") else "friends"
     post = _add_post(poster_si, text, audience, is_player=True, photo=photo)
     if post is None:
-        notifications.show("Llamafone", "The post wasn't saved. " + _save_id.off_notice(), output=output)
+        notifications.show("Llamafone", f"The post wasn't saved. {_save_id.off_notice()}", output=output)
         return None
     _log(f"player post {post['id']} by {post['author_name']} ({audience}): {_snippet(_shown(post))}")
     notifications.show(
@@ -2031,8 +2033,8 @@ def _deliver_batch(post_id, poster_si, batch):
         _v, likes_now, comments_now, _g = _current_stats(post)
         title = ("Llamagram: new comment on your post" if len(shown) == 1
                  else f"Llamagram: {len(shown)} new comments on your post")
-        notifications.show(title, "\n\n".join(shown) +
-                           f"\n\n{_fmt(likes_now)} likes, {_fmt(comments_now)} comments so far")
+        notifications.show(title, Written("\n\n".join(shown) + "\n\n" +
+                           tr(f"{_fmt(likes_now)} likes, {_fmt(comments_now)} comments so far")))
     except Exception as e:
         _log(f"deliver batch for {post_id} raised: {type(e).__name__}: {e}")
 
@@ -2295,7 +2297,7 @@ def respond_in_thread(post_id, target_si, player_si, player_text):
             _add_inbox("reply", post_id, c["id"], player_si.sim_id)
             _journal_comment(target_si, player_si, p, body, verb="replied on")
             if _comment_popups():
-                notifications.show(f"Llamagram: {name} replied to your comment", body)
+                notifications.show(f"Llamagram: {name} replied to your comment", Written(body))
 
         _timer(random.uniform(*_THREAD_REPLY_DELAY), _deliver)
 
@@ -2312,8 +2314,12 @@ _INPUT_NAME = "message"
 
 
 def _raw(text):
-    from sims4.localization import LocalizationHelperTuning
-    return LocalizationHelperTuning.get_raw_text(text)
+    """What players and sims wrote, as is; _ui is for Llamafone's own text."""
+    return i18n.raw(text)
+
+
+def _ui(text):
+    return i18n.ui(text)
 
 
 def _show(dialog, icon_si):
@@ -2330,7 +2336,7 @@ def _show(dialog, icon_si):
 def _ok_cancel(anchor_si, title, text, ok, cancel, icon_si=None, on_ok=None, on_cancel=None):
     try:
         from ui.ui_dialog import UiDialogOkCancel
-        lt, lx, lo, lc = _raw(title), _raw(text), _raw(ok), _raw(cancel)
+        lt, lx, lo, lc = _ui(title), _ui(text), _ui(ok), _ui(cancel)
         dialog = UiDialogOkCancel.TunableFactory().default(
             anchor_si, title=lambda *_a, **_k: lt, text=lambda *_a, **_k: lx,
             text_ok=lambda *_a, **_k: lo, text_cancel=lambda *_a, **_k: lc,
@@ -2362,7 +2368,7 @@ def _text_input(anchor_si, title, ok, icon_si, on_submit, text="", initial="", o
     """extra: [(button text, on_press(typed))], more buttons next to OK."""
     try:
         from ui.ui_dialog_generic import UiDialogTextInputOkCancel
-        lt, lx, lo, lc = _raw(title), _raw(text), _raw(ok), _raw(cancel)
+        lt, lx, lo, lc = _ui(title), _ui(text), _ui(ok), _ui(cancel)
 
         class _Dialog(UiDialogTextInputOkCancel):
             def on_text_input(self, text_input_name='', text_input=''):
@@ -2386,7 +2392,7 @@ def _text_input(anchor_si, title, ok, icon_si, on_submit, text="", initial="", o
         if extra:
             from ui.ui_dialog import UiDialogResponse
             dialog.set_responses(tuple(UiDialogResponse(
-                dialog_response_id=_EXTRA_BUTTON + n, text=lambda *_a, _t=_raw(label), **_k: _t,
+                dialog_response_id=_EXTRA_BUTTON + n, text=lambda *_a, _t=_ui(label), **_k: _t,
                 ui_request=UiDialogResponse.UiDialogUiRequest.NO_REQUEST) for n, (label, _fn) in enumerate(extra)))
 
         def _on_response(d):
@@ -2421,7 +2427,7 @@ def _picker(anchor_si, title, text, rows, on_pick, ok="Open", cancel="Close", on
     on_pick(index)."""
     try:
         from ui.ui_dialog_picker import UiItemPicker, BasePickerRow
-        lt, lx, lo, lc = _raw(title), _raw(text), _raw(ok), _raw(cancel)
+        lt, lx, lo, lc = _ui(title), _ui(text), _ui(ok), _ui(cancel)
         dialog = UiItemPicker.TunableFactory().default(
             anchor_si, title=lambda *_a, **_k: lt, text=lambda *_a, **_k: lx,
             text_ok=lambda *_a, **_k: lo, text_cancel=lambda *_a, **_k: lc,
@@ -2433,8 +2439,8 @@ def _picker(anchor_si, title, text, rows, on_pick, ok="Open", cancel="Close", on
                 pass
         for idx, row in enumerate(rows):
             extra = {"icon_info": row[2]} if len(row) > 2 and row[2] is not None else {}
-            dialog.add_row(BasePickerRow(option_id=idx, name=_raw(row[0]),
-                                         row_description=_raw(row[1]), is_enable=True, **extra))
+            dialog.add_row(BasePickerRow(option_id=idx, name=_ui(row[0]),
+                                         row_description=_ui(row[1]), is_enable=True, **extra))
 
         def _on_response(d):
             try:
@@ -2469,7 +2475,7 @@ def start_post_flow(poster_si):
     def _on_text(text):
         rows = [("Friends", "People your sim knows."),
                 ("Public", "Anyone in the world, including sims you've never met.")]
-        _picker(poster_si, f"Who can see {_first(poster_si)}'s post?", _snippet(text, 160), rows,
+        _picker(poster_si, f"Who can see {_first(poster_si)}'s post?", Written(_snippet(text, 160)), rows,
                 lambda i: player_post(poster_si, text, "public" if i == 1 else "friends"),
                 ok="Post", cancel="Cancel")
 
@@ -2491,7 +2497,7 @@ def show_post_dialog(viewer_si, post_id):
     # comments (not necessarily the sim you're controlling).
     vf = _first(viewer_si)
     return _ok_cancel(
-        viewer_si, f"{post.get('author_name')} posted · on {vf}'s feed", body, f"Comment as {vf}", "Scroll past",
+        viewer_si, f"{post.get('author_name')} posted · on {vf}'s feed", Written(body), f"Comment as {vf}", "Scroll past",
         icon_si=author_si,
         on_ok=lambda: _text_input(viewer_si, f"{vf}: comment on {_first(author_si)}'s post", "Post", viewer_si,
                                   lambda t: respond_in_thread(post_id, author_si, viewer_si, t)),
@@ -2503,11 +2509,11 @@ def _inbox_row(item, post, comment):
     hh_si = _resolve(item.get("household_id"))
     whose = f"{_first(hh_si)}'s" if hh_si is not None else "your"
     if kind == "npc_post":
-        return (f"{post.get('author_name')} posted (on {whose} feed)", _snippet(_own_words(post)))
+        return (f"{post.get('author_name')} posted (on {whose} feed)", Written(_snippet(_own_words(post))))
     who = comment.get("from_name") if comment else "Someone"
     if kind == "reply":
-        return (f"{who} replied to {whose} comment", _snippet(comment.get("text") if comment else ""))
-    return (f"{who} commented on {whose} post", _snippet(comment.get("text") if comment else ""))
+        return (f"{who} replied to {whose} comment", Written(_snippet(comment.get("text") if comment else "")))
+    return (f"{who} commented on {whose} post", Written(_snippet(comment.get("text") if comment else "")))
 
 
 def open_inbox(anchor_si):
@@ -2546,10 +2552,10 @@ def open_inbox(anchor_si):
         return
     rows = []
     if latest is not None:
-        rows.append((f"{_first(anchor_si)}'s latest post: {_stats_line(latest)}", _snippet(_own_words(latest))))
+        rows.append((f"{_first(anchor_si)}'s latest post: {_stats_line(latest)}", Written(_snippet(_own_words(latest)))))
     for item, post, comment in entries:
         name, desc = _inbox_row(item, post, comment)
-        rows.append((("New: " if not item.get("read") else "") + name, desc))
+        rows.append(((f"New: {name}" if not item.get("read") else name), desc))
     with _lock:
         for item, _p, _c in entries:
             item["read"] = True
@@ -2581,17 +2587,17 @@ def _open_own_post(anchor_si, post_id):
     body = '"' + _snippet(_own_words(post), 240) + '"\n\n' + _stats_line(post)
     if r.get("follower_delta"):
         d = int(r["follower_delta"])
-        body += f", {'+' if d > 0 else '-'}{_fmt(abs(d))} followers"
-    body += f" ({'public' if post.get('audience') == 'public' else 'friends only'})"
+        body += ", " + tr(f"{'+' if d > 0 else '-'}{_fmt(abs(d))} followers")
+    body += f" ({tr('public' if post.get('audience') == 'public' else 'friends only')})"
     thread = _thread_lines(post, limit=12)
     if thread and int(r.get("comments") or 0) > len(post.get("comments") or []):
-        body += "\n\nTop comments:\n" + "\n".join(thread)
+        body += "\n\n" + tr("Top comments:") + "\n" + "\n".join(thread)
     elif thread:
         body += "\n\n" + "\n".join(thread)
     # No thread yet: show nothing. "No comments yet." sat right under a
     # stats line like "25 comments so far" while comments were still on
     # their way, and read as a contradiction.
-    _ok_cancel(anchor_si, f"{_first(anchor_si)}'s post", body, "OK", "Back",
+    _ok_cancel(anchor_si, f"{_first(anchor_si)}'s post", Written(body), "OK", "Back",
                on_cancel=lambda: open_inbox(anchor_si))
 
 
@@ -2604,15 +2610,15 @@ def _open_item(anchor_si, item, post, comment):
     target_si = _resolve(comment.get("from_id")) if comment else None
     hf = _first(household_si)
     head = f"{hf}'s post" if post.get("author_id") == str(household_si.sim_id) else f"{post.get('author_name')}'s post"
-    body = f"{head}: \"{_snippet(_own_words(post), 200)}\""
+    body = f"{tr(head)}: \"{_snippet(_own_words(post), 200)}\""
     if post.get("is_player"):
         body += f"\n{_stats_line(post)}"
     body += "\n\n" + "\n".join(_thread_lines(post, limit=8))
     if target_si is None:
-        _ok_cancel(household_si, head, body, "OK", "Close")
+        _ok_cancel(household_si, head, Written(body), "OK", "Close")
         return
     _ok_cancel(
-        household_si, f"{comment.get('from_name')}", body, f"Reply as {hf}", "Back", icon_si=target_si,
+        household_si, Written(comment.get("from_name")), Written(body), f"Reply as {hf}", "Back", icon_si=target_si,
         on_ok=lambda: _text_input(household_si, f"{hf}: reply to {_first(target_si)}", "Post", household_si,
                                   lambda t: respond_in_thread(post["id"], target_si, household_si, t)),
         on_cancel=lambda: open_inbox(household_si),

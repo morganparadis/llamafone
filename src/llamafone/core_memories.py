@@ -43,6 +43,7 @@ import uuid
 
 from . import config
 from . import save_id as _save_id
+from .i18n import Written, tr, tr_sentences
 
 _FILENAME = "CoreMemories.json"
 _TICKS_PER_DAY = 1500 * 60 * 24
@@ -493,7 +494,7 @@ def _popup(title, text):
         return
     try:
         from . import notifications
-        notifications.show(title, text)
+        notifications.show(title, tr_sentences(text))
     except Exception as e:
         _log(f"popup failed: {type(e).__name__}: {e}")
 
@@ -821,8 +822,8 @@ def open_list(anchor_si, contact_si, on_back=None):
     rows = [("Write a new one...", f"Something {a} and {b} will always remember.")]
     for m in mems:
         when = _when(m, now)
-        bits = [x for x in ("Pinned" if m.get("pinned") else None, when[:1].upper() + when[1:] if when else None) if x]
-        rows.append((social._clip(m["text"], 70), " · ".join(bits)))
+        bits = [tr(x) for x in ("Pinned" if m.get("pinned") else None, when[:1].upper() + when[1:] if when else None) if x]
+        rows.append((Written(social._clip(tr_sentences(m["text"]), 70)), Written(" · ".join(bits))))
 
     def _pick(i):
         if i == 0:
@@ -849,11 +850,11 @@ def _open_one(anchor_si, contact_si, m, on_back):
     from . import social
     reopen = lambda: open_list(anchor_si, contact_si, on_back)
     others = [n for i, n in (m.get("members") or {}).items() if i not in (str(anchor_si.sim_id), str(contact_si.sim_id))]
-    body = m["text"]
+    body = tr_sentences(m["text"])
     if others and m.get("kind") == "trip":     # the text already names everyone who went
-        body += "\n\nEveryone on the trip remembers it, so changes apply to all of them."
+        body += "\n\n" + tr("Everyone on the trip remembers it, so changes apply to all of them.")
     elif others:
-        body += f"\n\n{', '.join(others)} {'remembers' if len(others) == 1 else 'remember'} this too, so changes apply to them as well."
+        body += "\n\n" + tr(f"{', '.join(others)} {'remembers' if len(others) == 1 else 'remember'} this too, so changes apply to them as well.")
     rows = [("Edit...", "Change the wording."),
             ("Unpin" if m.get("pinned") else "Pin", "Pinned memories come first when there are too many to include."),
             ("Remove", "They forget it, and it won't be added again.")]
@@ -865,7 +866,7 @@ def _open_one(anchor_si, contact_si, m, on_back):
         _tell_if_failed(set_pinned(m["id"], not m.get("pinned")) if i == 1 else remove(m["id"]))
         reopen()
 
-    social._picker(anchor_si, "Core memory", body, rows, _pick, ok="Choose", cancel="Back", on_cancel=reopen)
+    social._picker(anchor_si, "Core memory", Written(body), rows, _pick, ok="Choose", cancel="Back", on_cancel=reopen)
 
 
 def _write(anchor_si, contact_si, m, on_back):

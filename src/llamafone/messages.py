@@ -20,6 +20,7 @@ thread with a time.
 import re
 
 from . import journal, group_texts
+from .i18n import tr
 
 _TEXT_TYPES = ("text", "dating_outreach")
 
@@ -35,12 +36,12 @@ def _first(name):
 def _when(ticks):
     """'Yesterday', '3 days ago'... on the game clock; vague when unknown."""
     if ticks is None:
-        return "A while ago"
+        return tr("A while ago")
     label = journal._ago_label({"ticks": ticks}, journal._now_ingame_ticks())
     label = label.replace(" (in-game)", "").replace("~", "")
     # "2h ago, earlier today", "last night (9h ago)": the calm half is enough
     label = re.sub(r"^\d+h ago, | \(\d+h ago\)$", "", label)
-    return label[:1].upper() + label[1:]
+    return tr(label[:1].upper() + label[1:])
 
 
 def _is_anchor_recipient(e, anchor_id, anchor_names):
@@ -127,7 +128,7 @@ def _photos_waiting(anchor_id):
             si = photos._sim(to)
             if si is not None:
                 out.append({"save": save_id.get_current_save_id(), "anchor": str(anchor_id), "other": to, "ticks": ticks,
-                            "name": photos._name(si), "text": photos.with_caption(None, words) + " (goes out when you save)"})
+                            "name": photos._name(si), "text": photos.with_caption(None, words) + " " + tr("(goes out when you save)")})
     except Exception as e:
         photos._log(f"waiting photos in Messages: {type(e).__name__}: {e}")
     return out
@@ -231,7 +232,7 @@ def preview(thread, limit=90):
     if not thread["messages"]:
         return ""
     _ticks, speaker, text = thread["messages"][-1]
-    line = " ".join(_hide_desc(text).split())
+    line = " ".join(_hide_desc(text).split()).replace("[photo]", tr("[photo]"))
     if len(line) > limit:
         line = line[:limit - 1].rstrip() + "…"
     return f"{speaker}: {line}"
@@ -299,7 +300,7 @@ def render(page_msgs, me, names=True, picture=None):
             last_when, last_speaker = when, None
         side = "right" if speaker == me else "left"
         body = "<br>".join(_esc(l) for l in _hide_desc(text).splitlines())
-        body = re.sub(r"^\[photo\] ?(.*)", lambda m: (picture and picture(text) or "<b>Photo</b>") + ("<br>" + m.group(1) if m.group(1) else ""), body, flags=re.S)
+        body = re.sub(r"^\[photo\] ?(.*)", lambda m: (picture and picture(text) or f"<b>{tr('Photo')}</b>") + ("<br>" + m.group(1) if m.group(1) else ""), body, flags=re.S)
         if speaker != last_speaker:
             # New speaker: a blank line, then their name (none right
             # under a day line, which already sets this block apart).

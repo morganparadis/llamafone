@@ -163,8 +163,9 @@ for english, want in (
     ("'x' isn't a number. Nothing changed: Group text max size: 4.", "'x' não é um número. Nada mudou: Tamanho máximo do grupo: 4."),
     ("Group text with Ana, Bob, and Cy", "Mensagem em grupo com Ana, Bob e Cy"),
     ("Reply to group: Ana and Bob", "Responder ao grupo: Ana e Bob"),
-    ("New: Ana commented on Bob's post", "Novo: Ana comentou no post de Bob"),
-    ("New: Someone replied to your comment", "Novo: Alguém respondeu ao comentário seu"),
+    ("Ana posted (on Bob's feed)", "Post de Ana (no feed de Bob)"),
+    ("Ana commented on Bob's post", "Ana comentou no post de Bob"),
+    ("Someone replied to your comment", "Alguém respondeu ao comentário seu"),
     ("Ana: 312,000 followers, 4-star celebrity. 3 new.", "Ana: 312.000 seguidores, celebridade 4 estrelas. Novas: 3."),
     ("+1,117 followers", "+1.117 seguidores"),
     ("Ana: 5 followers. No new notifications.", "Ana: 5 seguidores. Nenhuma notificação nova."),
@@ -187,6 +188,7 @@ for english, want in (
      "relationships may be missing. Quit without saving, restart the game, and load it again."]),
 ):
     check(repr(english[:60]), tr(english) == want, repr(tr(english)))
+check("new notifications: the mark and the text are translated separately", "Written(f\"{tr('New:')} {tr(name)}\")" in open(SRC + "social.py", encoding="utf-8").read())
 for kind in ("a Claude", "an OpenAI"):
     name = kind.split(" ")[1]
     t = f"Which AI service writes the messages. Tap to choose from the list. Needs {kind} API key in llamafone.cfg. After switching, set Model to a {name} model."

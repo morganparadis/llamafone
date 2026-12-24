@@ -2555,12 +2555,13 @@ def open_inbox(anchor_si):
         rows.append((f"{_first(anchor_si)}'s latest post: {_stats_line(latest)}", Written(_snippet(_own_words(latest)))))
     for item, post, comment in entries:
         name, desc = _inbox_row(item, post, comment)
-        rows.append(((f"New: {name}" if not item.get("read") else name), desc))
+        # Translated on its own: "New: Ana" isn't who posted.
+        rows.append((Written(f"{tr('New:')} {tr(name)}") if not item.get("read") else name, desc))
+    unread = sum(1 for item, _p, _c in entries if not item.get("read"))
     with _lock:
         for item, _p, _c in entries:
             item["read"] = True
         _save(data)
-    unread = sum(1 for r in rows if r[0].startswith("New: "))
 
     def _on_pick(i):
         if latest is not None:

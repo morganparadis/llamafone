@@ -597,7 +597,7 @@ TEXT = {
     "Scroll past": "Passar direto",
     "{name}: comment on {author}'s post": "{name}: comentar no post de {author}",
     "{name}: reply to {author}": "{name}: responder para {author}",
-    "New: {what!}": "Novo: {what}",
+    "New:": "Novo:",
     "{author} posted (on {whose!} feed)": "Post de {author} (no feed {whose})",
     "{who!} replied to {whose!} comment": "{who} respondeu ao comentário {whose}",
     "{who!} commented on {whose!} post": "{who} comentou no post {whose}",

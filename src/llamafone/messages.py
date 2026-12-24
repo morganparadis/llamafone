@@ -91,6 +91,19 @@ def _tidy(text):
     return "\n".join(l.strip() for l in (text or "").splitlines() if l.strip())
 
 
+class _PhotoText(str):
+    """A message that knows which photo it was sent with (photos.find)."""
+    tex = None
+
+
+def _with_photo(text, tex):
+    if not tex or not text.startswith("[photo"):
+        return text
+    text = _PhotoText(text)
+    text.tex = tex
+    return text
+
+
 def _anchor_names(anchor_sim):
     first = getattr(anchor_sim, "first_name", "") or ""
     last = getattr(anchor_sim, "last_name", "") or ""
@@ -143,7 +156,7 @@ def _add_sending(threads, anchor_id, anchor_first):
         key = "d:" + i["other"]
         t = threads.setdefault(key, {"key": key, "kind": "direct", "title": i["name"], "other_id": i["other"],
                                      "messages": [], "last_ticks": None, "order": len(threads)})
-        t["messages"].append((i["ticks"], anchor_first, _tidy(i["text"])))
+        t["messages"].append((i["ticks"], anchor_first, _with_photo(_tidy(i["text"]), i.get("tex"))))
         if i["ticks"] is not None:
             t["last_ticks"] = i["ticks"]
 
@@ -181,7 +194,8 @@ def list_threads(anchor_sim):
         t["last_entry"] = (e.get("timestamp"), msgs)
         ticks = e.get("ticks")
         for speaker, text in msgs:
-            t["messages"].append((ticks, speaker, _tidy(text)))
+            text = _tidy(text)
+            t["messages"].append((ticks, speaker, _with_photo(text, e.get("photo")) if speaker == anchor_first else text))
         if ticks is not None:
             t["last_ticks"] = ticks
 

@@ -239,6 +239,7 @@ def fake_ai(messages, system=None, callback=None, **k):
     REQ.append((messages, system)); callback(*(REPLY[0] if isinstance(REPLY[0], tuple) else (REPLY[0], None)))
 api.call_ai_async = fake_ai
 J = []
+real_add_entry = journal.add_entry
 journal.add_entry = lambda kind, text, **k: J.append((kind, text, k))
 phone._calculate_reply_delay = lambda c: 0
 phone._show_phone_dialog = lambda si, t, b, **k: POP.append(b) or True
@@ -255,6 +256,7 @@ chk("no unmet name anywhere in the prompt", "Bea" not in m[0]["content"] and "Mi
 chk("asked for the PHOTO line", "PHOTO: <one neutral" in system)
 chk("reply shown without tags", POP[-1] == "omg you had a BABY?", POP[-1])
 chk("history keeps the description", J[-1][1] == "Text conversation with Apollo Woodruff:\nFran: [photo: A newborn asleep next to an elderly woman] look who's here\nApollo Woodruff: omg you had a BABY?", J[-1][1])
+chk("history knows which photo it was", J[-1][2]["photo"] == ph._hex(T2), J[-1][2])
 chk("Apollo now knows about the baby", TOLD == [(1, 1, 3, "photo")], TOLD)
 chk("description kept with the photo", ph.get(T2)["desc"].startswith("A newborn"))
 TOLD.clear(); ph.send(FRAN, {"name": "Apollo Woodruff", "sim_info": APOLLO}, T1, JPG, "")
@@ -613,5 +615,30 @@ ph._deliver = lambda *a: went.append(a[2:4]); ph._from_tile[KEY] = (_t.monotonic
 f = ph._Fetch(FRAN, "ab07", None); ph._go(FRAN, "ab07", f, "quick", contact={"name": "Apollo", "sim_info": APOLLO}); early = list(went); slow.set(); _t.sleep(0.4)
 chk("Send before the picture is there: goes by itself when it is", early == [] and went == [(PNG, "quick")], (early, went))
 ph._save(dict(ph._load(), waiting=[]))
+
+# --- Each text keeps its own photo ------------------------------------------
+BOOK = []
+journal._load = lambda: BOOK
+journal._save = lambda entries: None
+journal._now_ingame_ticks = lambda: None
+def texted(to, tex, desc, words):
+    ph.set_desc(tex, desc)
+    real_add_entry("text", f"Text conversation with {to.first_name} {to.last_name}:\nFran: {ph.with_caption(desc, words)}\n{to.first_name} {to.last_name}: [photo] nice",
+                   sim_name=f"{to.first_name} {to.last_name}", recipient_name="Fran Hansen", sim_id=to.sim_id, recipient_id=1, photo=ph._hex(tex))
+def drawn(to):
+    t = msgs.direct_thread(FRAN, to.sim_id)
+    page = msgs.render([m for p in reversed(msgs.pages(t)) for m in p], "Fran", names=False, picture=lambda x: ph.tag(FRAN, x))
+    return re.findall(r"img://photo/(\d+)_", page)
+import re
+A, B = 0x88e612f37d8506e1, 0x88e612f37d8506e2
+texted(APOLLO, A, "a cat on a chair", "look"); texted(BEA, A, "a striped cat asleep", "my cat")
+chk("same photo to two people: both chats keep it", drawn(APOLLO) == [str(A)] and drawn(BEA) == [str(A)], (drawn(APOLLO), drawn(BEA)))
+texted(APOLLO, B, None, "here")
+chk("no description from the AI: still has its picture", drawn(APOLLO) == [str(A), str(B)], drawn(APOLLO))
+chk("their own words are never taken for the photo", all(not getattr(m[2], "tex", None) for m in msgs.direct_thread(FRAN, 3)["messages"] if m[1] != "Fran"))
+for e_ in BOOK: e_.pop("photo")
+chk("texts from before: found by any description the photo has had", drawn(APOLLO) == [str(A)] and drawn(BEA) == [str(A)], (drawn(APOLLO), drawn(BEA)))
+BOOK[0]["photo"] = ph._hex(A); d = ph._load(); ph._set_aside(d, ph._hex(A)); ph._save(d)
+chk("its id goes to a new picture: the old text doesn't show that one", BOOK[0]["photo"] == ph._hex(A) + "~1" and drawn(APOLLO) == [], (BOOK[0], drawn(APOLLO)))
 
 print("RESULT: ALL PASS" if not fails else f"RESULT: {len(fails)} FAIL: {fails}")

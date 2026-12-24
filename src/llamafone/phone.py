@@ -4922,6 +4922,7 @@ def send_text(contact, player_message, callback=None, output=None,
                 recipient_name=main_name,
                 sim_id=contact_id,
                 recipient_id=main_sim_id,
+                photo=photos._hex(photo["tex"]) if photo else None,
             )
             messages.sent(on_its_way)
             title = f"Reply from {other_name}"

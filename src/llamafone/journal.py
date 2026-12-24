@@ -211,7 +211,7 @@ def remove_last_for_sim(sim_name, n=1, sim_id=None):
 
 
 def add_entry(content_type, content, sim_name=None, recipient_name=None,
-              sim_id=None, recipient_id=None):
+              sim_id=None, recipient_id=None, photo=None):
     """
     Save a generated piece of content to the journal.
 
@@ -224,6 +224,7 @@ def add_entry(content_type, content, sim_name=None, recipient_name=None,
                         collisions like two "Bella Goth"s break name-based
                         lookups but sim_id is unique per sim, even across saves)
         recipient_id:   globally-unique sim id of the recipient
+        photo:          id of the photo a text was sent with (photos._hex)
 
     Both names AND ids are stored when available: ids drive lookups, names
     drive display. Legacy entries with only names still match via the name
@@ -248,6 +249,8 @@ def add_entry(content_type, content, sim_name=None, recipient_name=None,
             entry["sim_id"] = str(sim_id)
         if recipient_id is not None:
             entry["recipient_id"] = str(recipient_id)
+        if photo:
+            entry["photo"] = photo
         entries.append(entry)
         # Opportunistic backfill: if this write supplies a name<->id mapping,
         # apply it to any legacy entries with that name and no id. Self-heals
@@ -257,6 +260,18 @@ def add_entry(content_type, content, sim_name=None, recipient_name=None,
         if recipient_id is not None and recipient_name:
             _backfill_id_for_name(entries, "recipient", str(recipient_id), recipient_name)
         _save(entries)
+
+
+def move_photo(old, new):
+    """The game gave a texted photo's id to a new picture: point the texts
+    at the name the old picture is kept under now (photos._set_aside)."""
+    with _lock:
+        entries = _load()
+        mine = [e for e in entries if e.get("photo") == old]
+        for e in mine:
+            e["photo"] = new
+        if mine:
+            _save(entries)
 
 
 def _backfill_id_for_name(entries, field_prefix, new_id, name):

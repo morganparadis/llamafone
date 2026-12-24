@@ -8,6 +8,7 @@ Some players found their save notes, contact notes, and sim bios empty the next 
 - **Fixed here: new games.** Notes, contact settings, and bios typed before a new game's first save weren't kept. Llamafone now tells you to save the game once first.
 - **Fixed in v4.0.0, worth repeating:** on v3.8.2 through v3.9.0, waiting at the main menu before loading a save could make it load blank, with no notes and no relationships. If a save ever looks blank, don't save. Quit, restart the game, and load it again.
 - **Fixed here: Save As.** If another program, like an antivirus or OneDrive, was using a file at that moment, your notes, bios, and messages could stay behind in the old save. Llamafone now tries again, and tells you if the copy didn't work.
+- **Fixed here: photos in Messages.** A photo you texted could turn into just the word "Photo" in that conversation, if you used the same photo again or the AI didn't describe it. Each text now keeps its own picture.
 - If your text couldn't be saved, Llamafone now says so and shows it, so you can copy it.
 
 **MENUS IN BRAZILIAN PORTUGUESE**

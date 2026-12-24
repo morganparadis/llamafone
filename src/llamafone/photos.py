@@ -152,6 +152,8 @@ def _set_aside(data, h):
         _lost(item)
     from . import social
     social.move_photo(h, ref)
+    from . import journal
+    journal.move_photo(h, ref)
     _log(f"photo id {h} was used before (quit without saving?); the earlier photo is now {ref}")
     return True
 
@@ -172,7 +174,11 @@ def set_desc(tex, desc):
         data = _load()
         if data is None:
             return
-        data["photos"].setdefault(_hex(tex), {})["desc"] = desc
+        rec = data["photos"].setdefault(_hex(tex), {})
+        if rec.get("desc") and rec["desc"] != desc:
+            # Texts from before v4.0.1 are matched to their photo by these words.
+            rec["was"] = [d for d in rec.get("was") or () if d != desc] + [rec["desc"]]
+        rec["desc"] = desc
         _save(data)
 
 
@@ -1145,18 +1151,20 @@ def _deliver(si, tex, data, words, contact, audience):
 
 
 def find(si, text):
-    """The id of the photo this message of si's carries, or None. A message
-    has the photo's description, or, until it's answered or while it waits
-    for a save, just the words that go with it."""
+    """The id of the photo this message of si's carries, or None. The
+    message knows it, except one from before v4.0.1 (found by the photo's
+    description) or one waiting for a save (by the words that go with it)."""
     if not (text or "").startswith("[photo"):
         return None
     from . import messages
+    if getattr(text, "tex", None):
+        return _hex(text.tex)
     for i in reversed(messages._sending):
         if i.get("tex") and i["anchor"] == str(si.sim_id) and i["text"].strip() == text.strip():
             return i["tex"]
     notes = _load() or {}
     for h, rec in (notes.get("photos") or {}).items():
-        if rec.get("desc") and "~" not in h and text.startswith(with_caption(rec["desc"], None)):
+        if "~" not in h and any(d and text.startswith(with_caption(d, None)) for d in [rec.get("desc")] + (rec.get("was") or [])):
             return h
     for w in notes.get("waiting") or ():
         if w["by"] == str(si.sim_id) and text.startswith(with_caption(None, w.get("words")) + " (goes out"):
